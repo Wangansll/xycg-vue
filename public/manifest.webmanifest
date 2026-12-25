@@ -1,0 +1,58 @@
+{
+  "id": "/home",
+  "name": "数科云栖校园 · 校园信息与工具站",
+  "short_name": "数科云栖",
+  "description": "校园信息与工具站：小栖 AI 问答、食堂菜单与口碑、校园导览、校园百科、办事指南、课表解析与求职机会。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "/home",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1ebdd",
+  "theme_color": "#173f7a",
+  "categories": ["education", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "小栖问答",
+      "short_name": "小栖",
+      "description": "向小栖询问办事流程、课表与校园资料",
+      "url": "/xiaoqi",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "我的课表",
+      "short_name": "课表",
+      "description": "查看课表、导入课表与导出日历",
+      "url": "/timetable",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "美食鉴赏",
+      "short_name": "美食",
+      "description": "食堂菜单与口碑",
+      "url": "/food",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}
