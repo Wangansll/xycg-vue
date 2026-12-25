@@ -1,0 +1,106 @@
+import { createApp } from 'vue'
+import { watch } from 'vue'
+import { createPinia } from 'pinia'
+import './assets/style.css'
+import App from './App.vue'
+import router from './router'
+import { useCloudSyncStore } from './lib/cloudSync'
+import { registerServiceWorker } from './lib/pwa'
+import { useAuthStore } from './stores/auth'
+import { useSiteStore } from './stores/site'
+
+/** 页面可见时每 60 秒续期一次；切到后台/离开页面后停止续期，30 分钟后会话失效。 */
+function startSessionHeartbeat(auth: ReturnType<typeof useAuthStore>): void {
+  const HEARTBEAT_MS = 60 * 1000
+  let timer: number | undefined
+  let checking = false
+  let lastCheck = 0
+
+  function stop(): void {
+    if (timer !== undefined) {
+      window.clearInterval(timer)
+      timer = undefined
+    }
+  }
+
+  async function check(): Promise<void> {
+    if (!auth.isAuthenticated || checking) return
+    const now = Date.now()
+    if (now - lastCheck < 5000) return
+    lastCheck = now
+    checking = true
+    try {
+      await auth.restore(true)
+    } finally {
+      checking = false
+    }
+  }
+
+  function start(): void {
+    stop()
+    if (document.visibilityState !== 'visible') return
+    timer = window.setInterval(() => {
+      void check()
+    }, HEARTBEAT_MS)
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (auth.isAuthenticated) void check()
+      start()
+    } else {
+      stop()
+    }
+  })
+  window.addEventListener('focus', () => {
+    if (document.visibilityState === 'visible' && auth.isAuthenticated) void check()
+  })
+  watch(
+    () => auth.isAuthenticated,
+    (authed) => {
+      if (!authed) {
+        stop()
+      } else if (document.visibilityState === 'visible') {
+        start()
+      }
+    },
+  )
+  if (auth.isAuthenticated && document.visibilityState === 'visible') start()
+}
+
+async function boot(): Promise<void> {
+  const app = createApp(App)
+  const pinia = createPinia()
+  app.use(pinia)
+
+  app.config.errorHandler = (error, _instance, info) => {
+    console.error('[xycg] unhandled component error', info, error)
+  }
+
+  try {
+    await useSiteStore(pinia).load()
+  } catch (error) {
+    console.error('[xycg] data load failed', error)
+  }
+
+  app.use(router)
+
+  const auth = useAuthStore(pinia)
+  window.addEventListener('xycg:unauthorized', () => {
+    auth.clear()
+    const current = router.currentRoute.value
+    if (current.meta.requiresAuth) {
+      void router.replace({ path: '/admin/login', query: { redirect: current.fullPath } })
+    }
+  })
+
+  startSessionHeartbeat(auth)
+  // 登录（含恢复会话）后自动启动个人数据云同步；退出登录 / 会话失效时自动停止。
+  useCloudSyncStore(pinia).start()
+  await router.isReady()
+  app.mount('#app')
+  // PWA：仅生产构建注册 Service Worker；开发、iframe、不支持的环境会自动跳过。
+  void registerServiceWorker()
+}
+
+void boot()
