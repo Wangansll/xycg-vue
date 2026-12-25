@@ -1,0 +1,42 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+coverage
+*.local
+.local
+.tmp-*
+
+# Local environment files (keep non-secret examples)
+.env
+.env.*
+!.env.example
+!.env.development
+
+# Generated review screenshots and working notes
+preview-*.png
+文件清单.*
+
+# News runtime data (views/comments); snapshot stays versioned
+server/data/news-runtime.json
+server/data/news-runtime.json.tmp
+server/data/news.json.tmp
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

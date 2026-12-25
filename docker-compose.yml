@@ -1,0 +1,61 @@
+services:
+  mysql:
+    image: mysql:8.0
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-xycg_vue}
+      MYSQL_USER: ${MYSQL_USER:-xycg}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD-SHELL', 'mysqladmin ping -h 127.0.0.1 -u"$$MYSQL_USER" -p"$$MYSQL_PASSWORD" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      args:
+        VITE_API_BASE: /api
+        VITE_LLM_BASE: /api
+    ports:
+      - '8080:4173'
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4173
+      # 生产密钥只从部署环境 / .env 注入，不写进镜像或 .env.local
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      DS_KEY: ${DS_KEY:-}
+      DS_BASE: ${DS_BASE:-https://api.deepseek.com}
+      DB_DRIVER: mysql
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-xycg_vue}
+      MYSQL_USER: ${MYSQL_USER:-xycg}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      ADMIN_NAME: ${ADMIN_NAME:-管理员}
+      # 学校官网新闻定时抓取；设为 0 可关闭内置调度
+      NEWS_CRAWL_INTERVAL_MINUTES: ${NEWS_CRAWL_INTERVAL_MINUTES:-360}
+      NEWS_CRAWL_ON_START: ${NEWS_CRAWL_ON_START:-0}
+      NEWS_CRAWL_MAX_ARTICLES: ${NEWS_CRAWL_MAX_ARTICLES:-96}
+      NEWS_CRAWL_PER_COLUMN: ${NEWS_CRAWL_PER_COLUMN:-16}
+      NEWS_CRAWL_PAGES: ${NEWS_CRAWL_PAGES:-6}
+      NEWS_CRAWL_TOKEN: ${NEWS_CRAWL_TOKEN:-}
+    volumes:
+      # 抓取器会写 server/data/news.json；挂卷避免容器重建丢失最新快照
+      - news-data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  news-data:

@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+server/.env.local
+.local
+.tmp-*
+coverage
+test-results
+playwright-report
+*.log

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#173F7A" />
+    <title>数科云栖校园 · 校园信息与工具站</title>
+    <meta
+      name="description"
+      content="数科云栖校园是个人整理的校园信息与工具站（非学校官方）：小栖 AI 问答、食堂菜单与口碑、校园导览、校园百科、办事指南、课表解析与求职机会，收藏、足迹与课表导出都在本机。"
+    />
+    <meta
+      name="keywords"
+      content="数科云栖校园,校园信息站,小栖AI,校园资讯,东盟专区,吉利专区,食堂菜单,校园导览,校园百科,办事指南,课表解析,GPA计算器,常用网站"
+    />
+    <meta name="author" content="数科云栖校园（非官方站点）" />
+    <meta name="robots" content="index,follow" />
+    <meta name="application-name" content="数科云栖校园" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="数科云栖" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="canonical" href="https://xycg.online/" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/img/brand-mark.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="数科云栖校园" />
+    <meta property="og:title" content="数科云栖校园 · 校园信息与工具站" />
+    <meta
+      property="og:description"
+      content="个人整理的校园信息与工具站（非学校官方）：小栖 AI 问答、食堂菜单与口碑、校园导览、校园百科、办事指南、课表解析与求职机会。"
+    />
+    <meta property="og:url" content="https://xycg.online/" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content="https://xycg.online/icon-512.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="数科云栖校园站点标志：云朵、学士帽、书本与电路" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="数科云栖校园 · 校园信息与工具站" />
+    <meta
+      name="twitter:description"
+      content="个人整理的校园信息与工具站（非学校官方）：小栖 AI 问答、食堂菜单与口碑、校园导览、校园百科、办事指南、课表解析与求职机会。"
+    />
+    <meta name="twitter:image" content="https://xycg.online/icon-512.png" />
+    <meta name="twitter:image:alt" content="数科云栖校园站点标志：云朵、学士帽、书本与电路" />
+
+    <!-- 结构化数据：只描述真实站点信息，不包含联系方式、备案号或学校官方身份 -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://xycg.online/#website",
+            "name": "数科云栖校园",
+            "alternateName": "数科云栖",
+            "url": "https://xycg.online/",
+            "description": "个人整理的校园信息与工具站，非学校官方站点。",
+            "inLanguage": "zh-CN",
+            "publisher": { "@id": "https://xycg.online/#organization" },
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": {
+                "@type": "EntryPoint",
+                "urlTemplate": "https://xycg.online/search?q={search_term_string}"
+              },
+              "query-input": "required name=search_term_string"
+            }
+          },
+          {
+            "@type": "Organization",
+            "@id": "https://xycg.online/#organization",
+            "name": "数科云栖校园",
+            "url": "https://xycg.online/",
+            "description": "个人整理的校园信息与工具站，非学校官方站点。",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://xycg.online/icon-512.png",
+              "width": 512,
+              "height": 512
+            }
+          }
+        ]
+      }
+    </script>
+
+    <style>
+      /* 刘海 / 圆角屏安全区：桌面与非刘海设备 env() 为 0，不影响现有布局 */
+      html body {
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+      }
+      header.hdr {
+        padding-top: env(safe-area-inset-top, 0px);
+      }
+      footer.ftr {
+        padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px));
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script>
+      // 兼容旧版 hash 链接，例如 /#/home → /home。
+      if (location.hash.startsWith('#/')) {
+        const base = location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '')
+        history.replaceState(null, '', (base || '') + location.hash.slice(1) + location.search)
+      }
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
