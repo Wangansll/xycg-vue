@@ -1,0 +1,54 @@
+name: CI
+
+# push 与 PR 都跑：Node 22 + 干净安装依赖 → 运维脚本语法检查 → lint → 单元测试 → 生产构建。
+# 不需要任何 Secret，也不会访问线上站点/数据库。
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Node 22 · lint / test / build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      # package-lock.json 必须与 package.json 同步；改依赖后请在本地 npm install 并提交 lock 文件。
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax check ops/QA scripts
+        run: |
+          node --check scripts/ops/monitor.mjs
+          node --check scripts/qa/auth-smoke.mjs
+          node --check scripts/qa/feature-smoke.mjs
+          if [ -f scripts/e2e/smoke.mjs ]; then node --check scripts/e2e/smoke.mjs; fi
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
