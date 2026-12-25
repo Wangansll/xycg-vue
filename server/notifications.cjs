@@ -7,7 +7,8 @@
 //   POST /api/notifications/:id/read    单条标为已读（需登录，仅本人）
 //   POST /api/notifications/read-all    全部标为已读（需登录）
 // 业务 helper（异步、永不向调用方 throw、日志不输出邮箱/正文/密钥）：
-//   notifyNewsPublished / notifyFeedbackUpdate / notifyCommentModeration
+//   notifyNewsPublished / notifyFeedbackUpdate / notifyCommentModeration / notifyCommentReply
+// 通知邮件优先写入 server/email-outbox.cjs 的持久化队列（可重试）；outbox 不可用/入队失败时回退为直接 sendMail。
 const crypto = require('crypto')
 const db = require('./mysql-db.cjs')
 const verifySend = require('./verify-send.cjs')
@@ -443,7 +444,10 @@ async function handleNotifications(req, res, pathname) {
 // ---------- 通知投递 helper ----------
 // 约定：永不向调用方 throw；站内通知先落库；邮件在后台尽力发送，失败只记一条不含邮箱/正文/密钥的日志。
 
-function dispatchMail(to, subject, text) {
+// 通知邮件投递：优先写入 email_outbox（持久化、可重试）；outbox 模块缺失 / 入队抛错 / 返回 !ok 时
+// 回退为旧行为：后台直接调用 sendMail（一次性尽力发送）。两条路径都不向调用方 throw。
+
+function dispatchMailDirect(to, subject, text) {
   try {
     if (!verifySend || typeof verifySend.sendMail !== 'function') return false
     Promise.resolve()
@@ -456,6 +460,62 @@ function dispatchMail(to, subject, text) {
     console.warn('[notifications] mail delivery failed:', safeErrorCode(error))
     return false
   }
+}
+
+/** lazy 加载发件箱模块；缺失/加载失败返回 null（由调用方回退直接发信）。 */
+function loadEmailOutbox() {
+  try {
+    const outbox = require('./email-outbox.cjs')
+    if (outbox && typeof outbox.enqueueEmail === 'function') return outbox
+  } catch (error) {
+    console.warn('[notifications] email outbox unavailable:', safeErrorCode(error))
+  }
+  return null
+}
+
+/** 只把安全的错误码写进日志（enqueueEmail 失败时返回的是字符串错误码）。 */
+function enqueueErrorCode(result) {
+  if (result && typeof result.error === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(result.error)) return result.error
+  return safeErrorCode(result && result.error)
+}
+
+/** 对邮件主题+正文取短指纹，用于 outbox dedupeKey：同一通知重放内容相同 → 同 key 去重；内容变化 → 新 key。 */
+function mailFingerprint(subject, text) {
+  return crypto
+    .createHash('sha256')
+    .update(String(subject || '') + '\n' + String(text || ''))
+    .digest('hex')
+    .slice(0, 24)
+}
+
+/**
+ * 通知邮件投递（异步，永不 reject）：优先入队 email_outbox；模块缺失/入队抛错/返回 !ok 时回退直接后台发信。
+ * @returns {Promise<{counted: boolean, channel: 'outbox'|'deduped'|'direct'|'none'}>}
+ *   counted 表示本次新增一封进入发送通道的邮件（outbox 幂等命中 deduped 时为 false，避免重复计数）。
+ */
+async function deliverMail(to, subject, text, options) {
+  const opts = options && typeof options === 'object' ? options : {}
+  try {
+    const outbox = loadEmailOutbox()
+    if (outbox) {
+      const result = await outbox.enqueueEmail({
+        to,
+        subject,
+        text,
+        kind: typeof opts.kind === 'string' && opts.kind ? opts.kind.slice(0, 32) : 'notification',
+        dedupeKey: opts.dedupeKey == null || opts.dedupeKey === '' ? null : String(opts.dedupeKey),
+      })
+      if (result && result.ok) {
+        return { counted: !result.deduped, channel: result.deduped ? 'deduped' : 'outbox' }
+      }
+      console.warn('[notifications] email enqueue failed, fallback to direct send:', enqueueErrorCode(result))
+    }
+  } catch (error) {
+    console.warn('[notifications] email enqueue failed, fallback to direct send:', safeErrorCode(error))
+  }
+  return dispatchMailDirect(to, subject, text)
+    ? { counted: true, channel: 'direct' }
+    : { counted: false, channel: 'none' }
 }
 
 async function upsertNotification({ userId, kind, title, body, link, sourceId }) {
@@ -521,6 +581,25 @@ function rememberEmailOnly(key) {
   emailOnlySent.add(key)
 }
 
+/**
+ * 匿名邮件订阅（newsletter.cjs，由并行任务提供）的新内容推送：lazy require、旁路触发、失败只记错误码。
+ * 放在登录订阅用户处理完之后调用；匿名订阅的重复入队由 newsletter 的 dedupeKey 负责，不阻塞本轮结果。
+ */
+function dispatchNewsletterNotify(news) {
+  try {
+    const newsletter = require('./newsletter.cjs')
+    if (!newsletter || typeof newsletter.notifyNewsletterSubscribers !== 'function') return
+    Promise.resolve(
+      newsletter.notifyNewsletterSubscribers({ id: news.id, title: news.title, summary: news.summary }),
+    ).catch((error) => {
+      console.warn('[notifications] newsletter notify failed:', safeErrorCode(error))
+    })
+  } catch (error) {
+    // 模块尚未就绪/加载失败：忽略，不影响已登录用户的站内通知与邮件入队。
+    console.warn('[notifications] newsletter notify unavailable:', safeErrorCode(error))
+  }
+}
+
 async function deliverNewsPublished(news) {
   if (!news || typeof news !== 'object' || news.status !== 'published') {
     return { ok: true, skipped: 'not-published' }
@@ -584,12 +663,20 @@ async function deliverNewsPublished(news) {
     if (!shouldSend) continue
     if (emailOnlyKey) rememberEmailOnly(emailOnlyKey)
     const text = newsMailText({ base, title: rawTitle, summary: body, newsIdEncoded, token })
-    if (dispatchMail(email, ('数科云栖校园 · 新内容：' + rawTitle).slice(0, 200), text)) {
+    // dedupeKey 不含收件邮箱：同一新闻对同一用户只入队一次（超长时由 outbox 做 sha256 折叠）。
+    const delivery = await deliverMail(email, ('数科云栖校园 · 新内容：' + rawTitle).slice(0, 200), text, {
+      kind: 'news',
+      dedupeKey: 'news:' + newsId + ':' + userId,
+    })
+    if (delivery.counted) {
       emails += 1
-    } else if (emailOnlyKey) {
+    } else if (delivery.channel === 'none' && emailOnlyKey) {
+      // 入队与直接发送都失败：撤销进程内去重标记，后续重触发还能再试。
       emailOnlySent.delete(emailOnlyKey)
     }
   }
+  // 登录订阅用户处理完后，再旁路触发匿名邮件订阅推送（失败不影响上面的结果）。
+  dispatchNewsletterNotify(news)
   return { ok: true, inApp, emails }
 }
 
@@ -700,13 +787,22 @@ async function deliverFeedbackUpdate(input) {
     if (target) {
       const subject = '数科云栖校园 · ' + title
       const text = feedbackMailText({ base, feedbackId, reply, statusText, token: target.token })
-      if (dispatchMail(target.email, subject, text)) emails += 1
+      const delivery = await deliverMail(target.email, subject, text, {
+        kind: 'feedback',
+        // 同一反馈 + 同一内容（标题/回复/状态/退订链接的指纹）只入队一次，helper 重试不会重复发信。
+        dedupeKey: 'feedback:u:' + feedbackId + ':' + mailFingerprint(subject, text),
+      })
+      if (delivery.counted) emails += 1
     }
   } else if (reply && validEmail(payload.contact)) {
     // 匿名反馈但留了合法邮箱且管理员写了回复：发送一次性回复邮件（无需 token，无退订链接）。
     const subject = '数科云栖校园 · 你的反馈有新回复'
     const text = anonymousReplyText({ base, feedbackId, reply, statusText })
-    if (dispatchMail(String(payload.contact).trim(), subject, text)) emails += 1
+    const delivery = await deliverMail(String(payload.contact).trim(), subject, text, {
+      kind: 'feedback',
+      dedupeKey: 'feedback:a:' + feedbackId + ':' + mailFingerprint(subject, text),
+    })
+    if (delivery.counted) emails += 1
   }
   return { ok: true, inApp, emails }
 }
@@ -783,7 +879,12 @@ async function deliverCommentModeration(input) {
   if (target && newsId) {
     const subject = '数科云栖校园 · ' + title
     const text = commentMailText({ base: baseUrl(), newsTitle, content, statusText, newsIdEncoded, token: target.token })
-    if (dispatchMail(target.email, subject, text)) emails += 1
+    const delivery = await deliverMail(target.email, subject, text, {
+      kind: 'comment',
+      // 同一评论 + 同一审核状态 + 同一内容指纹只入队一次；状态或正文变化才会重新入队。
+      dedupeKey: 'comment:moderation:' + commentId + ':' + status + ':' + mailFingerprint(subject, text),
+    })
+    if (delivery.counted) emails += 1
   }
   return { ok: true, inApp: 1, emails }
 }
@@ -806,9 +907,112 @@ function notifyCommentModeration(payload) {
   }
 }
 
+// ----- 评论回复通知 -----
+// 被回复的父评论属于某个登录用户（toUserId），且回复者不是父评论作者（调用方 news-mysql.cjs 判断）时触发；
+// commentId 是本次新增回复的评论 id。source_id 使用 `reply:<commentId>`，与审核通知的 source_id=<commentId> 区分。
+
+function commentReplyMailText({ base, newsTitle, replierName, content, newsIdEncoded, token }) {
+  const lines = [
+    '你好：',
+    '',
+    '你在《' + newsTitle + '》下的评论有新回复。',
+    '',
+    '回复者：' + replierName,
+    '',
+    '回复内容：',
+    content,
+  ]
+  lines.push(
+    '',
+    '查看原文：' + base + '/news/' + newsIdEncoded,
+    '你可以在站内「通知中心」查看通知并管理订阅。',
+    '如果不再想收到反馈/评论处理邮件，可随时退订：' +
+      base +
+      '/unsubscribe?token=' +
+      token +
+      '&type=feedback',
+    '',
+    '本邮件由系统自动发送，请勿直接回复。',
+  )
+  return lines.join('\n')
+}
+
+async function deliverCommentReply(input) {
+  const payload = input && typeof input === 'object' ? input : {}
+  if (!db.enabled()) return { ok: false, skipped: 'db-disabled' }
+  const userId = payload.toUserId == null ? '' : String(payload.toUserId).trim()
+  if (!userId) return { ok: true, skipped: 'no-user' }
+  const commentId = truncateText(payload.commentId, 100)
+  if (!commentId) return { ok: false, skipped: 'missing-comment-id' }
+  const newsId = payload.newsId == null ? '' : String(payload.newsId).trim()
+  const newsIdEncoded = encodeURIComponent(newsId)
+  const newsTitle = truncateText(payload.newsTitle, 100) || '内容'
+  const replierName = truncateText(payload.replierName, 64) || '有人'
+  const content = truncateText(payload.replyContent, 200)
+  const title = '你的评论有新回复'
+  const body = ('《' + newsTitle + '》' + replierName + ' 回复了你：' + content).slice(0, 1000)
+  const link = newsId ? '/news/' + newsIdEncoded : null
+
+  // 站内通知始终创建（不要求订阅开关）；同一回复再次触发时 upsert 刷新内容并重新置为未读。
+  await upsertNotification({
+    userId,
+    kind: 'comment',
+    title,
+    body,
+    link,
+    sourceId: ('reply:' + commentId).slice(0, 100),
+  })
+  let emails = 0
+  const target = await feedbackMailTarget(userId)
+  if (target && newsId) {
+    const subject = '数科云栖校园 · 你的评论有新回复'
+    const text = commentReplyMailText({
+      base: baseUrl(),
+      newsTitle,
+      replierName,
+      content,
+      newsIdEncoded,
+      token: target.token,
+    })
+    const delivery = await deliverMail(target.email, subject, text, {
+      kind: 'comment_reply',
+      // 同一条新增回复（commentId）对同一被回复用户只入队一次；重复触发 helper 不会重复发信。
+      dedupeKey: 'comment-reply:' + commentId + ':' + userId,
+    })
+    if (delivery.counted) emails += 1
+  }
+  return { ok: true, inApp: 1, emails }
+}
+
+/**
+ * 评论回复通知（被回复者是登录用户时由 news-mysql.cjs 调用；匿名父评论/自回复由调用方跳过）。
+ * - toUserId 为空：直接返回 { ok:true, skipped:'no-user' }，不查库、不写通知；
+ * - 站内通知始终创建：kind='comment'、title='你的评论有新回复'、
+ *   body=`《${newsTitle}》${replierName || '有人'} 回复了你：${replyContent 截断 200}`（≤1000）、
+ *   link=`/news/${newsId}`、source_id=`reply:${commentId}`（重复触发 upsert 并重新未读）；
+ * - 邮件：仅当该用户 subscriptions.feedback_email=1 且 user_contacts.email_verified=1 时，
+ *   主题 `数科云栖校园 · 你的评论有新回复`，正文含新闻标题、回复者、回复内容、原文链接与
+ *   `${BASE_URL}/unsubscribe?token=${token}&type=feedback` 退订链接；优先入队 outbox，失败回退直接发信；
+ * - 永不向调用方 throw；邮件失败不影响已创建的站内通知。
+ * @param {{toUserId?: string|null, commentId: string, newsId: string, newsTitle?: string, replyContent?: string, replierName?: string, parentAuthor?: string}} payload
+ * @returns {Promise<{ok: boolean, skipped?: string, inApp?: number, emails?: number}>}
+ */
+function notifyCommentReply(payload) {
+  try {
+    return deliverCommentReply(payload).catch((error) => {
+      console.warn('[notifications] comment reply notify failed:', safeErrorCode(error))
+      return { ok: false }
+    })
+  } catch (error) {
+    console.warn('[notifications] comment reply notify failed:', safeErrorCode(error))
+    return Promise.resolve({ ok: false })
+  }
+}
+
 module.exports = {
   handleNotifications,
   notifyNewsPublished,
   notifyFeedbackUpdate,
   notifyCommentModeration,
+  notifyCommentReply,
 }

@@ -35,6 +35,8 @@ const year = new Date().getFullYear()
           <span class="ftr-sep" aria-hidden="true">·</span>
           <RouterLink to="/terms">用户协议</RouterLink>
           <span class="ftr-sep" aria-hidden="true">·</span>
+          <RouterLink to="/newsletter">邮件订阅</RouterLink>
+          <span class="ftr-sep" aria-hidden="true">·</span>
           <RouterLink to="/feedback">意见反馈</RouterLink>
         </span>
         <span>校园信息与工具 · 桌面端</span>
@@ -56,8 +58,9 @@ const year = new Date().getFullYear()
 .ftr-legal {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
-  white-space: nowrap;
+  row-gap: 2px;
 }
 
 .ftr-legal a {

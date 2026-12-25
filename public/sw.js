@@ -3,12 +3,12 @@
  *
  * 要点：
  * - 只处理同源 GET；跨域、非 GET、带 Range / Authorization 的请求一律不拦截。
- * - /api、/admin、/me、登录/注册/找回密码、教务代理：不读缓存、不写缓存，直接走网络。
+ * - /api、/admin、/me、登录/注册/找回密码、通知中心、带 token 的退订/确认页、教务代理：不读缓存、不写缓存，直接走网络。
  * - 导航 network-first：在线永远拿最新 HTML；只有公开页面的 HTML 才会被写成 /index.html 缓存壳。
  * - /assets/*（带内容哈希）cache-first；/data/*.json network-first；其余公开静态资源
  *   stale-while-revalidate。只缓存 200 的同源 basic 响应，绝不缓存错误或重定向。
  */
-const VERSION = 'v1'
+const VERSION = 'v2'
 const CACHE_PREFIX = 'xycg-'
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${VERSION}`
 const ASSET_CACHE = `${CACHE_PREFIX}assets-${VERSION}`
@@ -34,6 +34,10 @@ const PRIVATE_PREFIXES = [
   '/login',
   '/register',
   '/forgot-password',
+  '/notifications',
+  '/unsubscribe',
+  '/newsletter/confirm',
+  '/newsletter/unsubscribe',
   '/gxmzdxxshxy_jsxsd',
 ]
 
@@ -79,10 +83,7 @@ function visitedKey(route) {
 
 async function rememberRoute(shellCache, route) {
   try {
-    await shellCache.put(
-      visitedKey(route),
-      new Response('1', { headers: { 'content-type': 'text/plain' } }),
-    )
+    await shellCache.put(visitedKey(route), new Response('1', { headers: { 'content-type': 'text/plain' } }))
   } catch (_error) {
     // 记录访问过的路由只是离线增强，失败不影响主流程
   }
@@ -171,7 +172,7 @@ function offlineFallbackResponse() {
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>暂时无法连接 · 数科云栖校园</title></head>' +
-    '<body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#f1ebdd;color:#182236;font-family:-apple-system,\'PingFang SC\',\'Microsoft YaHei\',sans-serif">' +
+    "<body style=\"margin:0;display:grid;place-items:center;min-height:100vh;background:#f1ebdd;color:#182236;font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif\">" +
     '<main style="max-width:420px;padding:32px;text-align:center"><h1 style="font-size:22px">暂时无法连接</h1>' +
     '<p style="color:#66665f;line-height:1.8">请检查网络后重试，或稍后再打开本站。</p>' +
     '<p><a href="/home" style="color:#173f7a;font-weight:600">返回首页</a></p></main></body></html>'

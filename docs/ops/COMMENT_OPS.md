@@ -114,3 +114,52 @@ npm run build
 ```
 
 - 手工/接口冒烟要点：匿名发布评论 `user_id=NULL`；登录用户发布评论后 `user_id` 落库且公开列表不出现任何 `userId/user_id`；后台列表显示 `userId` 与“注册用户”；单条 PATCH 仅状态变化且 `user_id` 非空时调用一次通知；重复同状态不通知；`bulk` 对空/超长/非法 action/非字符串 ids 返回 400 中文错误；`bulk` 状态动作返回 `updated` 实际变化数且只通知变化行；`bulk delete` 返回 `deleted`、不通知、前后台都不再出现；非 admin/未登录被拒绝；原有 21 项评论审核冒烟保持通过。
+
+## 8. 评论回复通知（第六轮）
+
+公开发布回复（`POST /api/news/:id/comments` 且带 `parentId`）成功后，如果被回复的是某位登录用户的评论，就给该用户发一条站内通知，并按订阅开关尽力发邮件。涉及代码：
+
+| 文件 | 作用 |
+| --- | --- |
+| [`server/news-mysql.cjs`](../../server/news-mysql.cjs) `addComment` / `dispatchReplyNotification` | 发布回复后按条件 lazy require 并调用 `notifyCommentReply`；成功 INSERT 后先返回响应，再异步触发 |
+| [`server/notifications.cjs`](../../server/notifications.cjs)（并行任务提供） | `notifyCommentReply({ toUserId, commentId, newsId, newsTitle, replyContent, replierName, parentAuthor? })`：写站内通知（`kind='comment'`，`source_id='reply:<commentId>'`）并按 `feedback_email` 尽力发邮件，内容/链接自行截断 |
+
+### 8.1 触发条件
+
+一次评论发布只有在以下条件**全部**满足时才调用回复通知：
+
+| 条件 | 说明 |
+| --- | --- |
+| 回复发布成功 | 校验通过且 INSERT 成功，响应已写出；新闻不存在/内容为空/父评论无效/INSERT 失败均不通知 |
+| 请求带 `parentId`，父评论存在 | 父评论校验条件保持原样：`id` 与 `news_id` 匹配、`status='approved'`、`deleted_at IS NULL`；否则仍返回 404「回复目标不存在」 |
+| 父评论有 `user_id` | 被回复的是登录用户发表的评论；匿名/历史评论 `user_id` 为 `NULL`，无法联系，不通知 |
+| 回复者不是父评论作者 | `String(parent.user_id) !== String(回复者 user_id || '')`；自己回复自己的评论不通知 |
+| 回复者身份不限 | 匿名回复者（`user_id=NULL`）回复登录用户的评论时，同样通知被回复的登录用户；登录态沿用 `resolveCommentUserId` 的既有结果，不额外改 session，也不把 `user_id` 暴露到公开接口 |
+
+### 8.2 调用参数与通知内容
+
+- 调用：`notifyCommentReply({ toUserId: String(parent.user_id), commentId, newsId: String(newsId), newsTitle: String(news.title || ''), replyContent: content, replierName: author, parentAuthor: parent.author || '' })`。
+  - `commentId` 是本次新回复的评论 ID（`const commentId = newId('c')`，用于 INSERT，并作为 `source_id='reply:<commentId>'` 的后缀）。
+  - `newsTitle` 来自发布时查询的新闻标题（`SELECT id, title FROM news WHERE id = ?`），`replyContent` 为清理后（≤1000 字）的回复正文，`replierName` 为回复作者名（缺省「本机访客」），`parentAuthor` 为被回复评论的作者名。
+- **站内通知**：`kind='comment'`，`source_id='reply:<commentId>'`（每条新回复唯一，至多一条站内通知）；标题固定「你的评论有新回复」，正文形如 `《<新闻标题>》<回复者昵称，缺省「有人」> 回复了你：<回复内容>`（回复内容截断至约 200 字，正文整体 ≤1000 字），链接指向站内新闻详情 `/news/<newsId>`（由通知模块截断/按白名单兜底）；同一 `commentId` 重复调用只保留一条（由通知模块唯一键 upsert 保证）。
+- **邮件**：由被回复用户的订阅开关 `subscriptions.feedback_email` 控制，并需 `user_contacts.email_verified=1` 且已有邮箱/退订 token；主题为「数科云栖校园 · 你的评论有新回复」，正文含新闻标题、回复者、回复内容、原文链接与退订链接（`type=feedback`），由通知模块经发件箱/回退通道尽力发送。未开启、未验证邮箱或邮件通道未配置时，仅保留站内通知或直接跳过，不影响回复发布结果。
+- 不要求被回复用户额外开启其它订阅开关，站内通知只要父评论 `user_id` 存在且满足上述条件就会创建。
+
+### 8.3 异步与容错
+
+- `addComment` 先 `sendJson(res, 200, item)` 写出响应，再在 `Promise.resolve().then(...).catch(() => {})` 中执行通知；**评论响应不等待通知**，返回结构仍是最新新闻 item（`fetchNewsItem(newsId)`）。
+- lazy `require('./notifications.cjs')`：模块不存在或没有导出 `notifyCommentReply` 时静默跳过；同步抛错与 Promise reject 全部被吞掉，不影响已写入的评论，也不重试/回滚。
+- 通知旁路不打印评论正文、作者、邮箱等敏感信息；通知模块内部日志也只记录错误码。
+- 评论写入行为不变：默认 `approved`、字数清理（1000）、作者缺省「本机访客」、回复目标校验、单条返回结构均保持原样；`loadComments()` 仍不读取 `user_id`，公开评论树不出现 `userId/user_id`。
+
+### 8.4 测试建议
+
+1. **正常联动**：用户 A 登录对某新闻发表评论（父评论）；用户 B 登录回复它。B 的响应仍是完整新闻 item（评论树含新回复）；稍后 A 的站内通知出现，标题「你的评论有新回复」、`kind='comment'`、`sourceId='reply:<B 的回复 ID>'`，正文为 `《<新闻标题>》<B 昵称> 回复了你：<回复内容>`，链接为 `/news/<newsId>`；`commentId` 与 B 的新回复 ID 一致。
+2. **匿名回复者**：匿名访客回复 A 的登录评论，A 仍收到通知，`replierName` 为匿名评论的 `author`（缺省「本机访客」）。
+3. **自回复**：A 回复自己的评论，不产生通知。
+4. **匿名父评论**：匿名/历史评论（`user_id=NULL`）被回复时，不产生通知。
+5. **无效父评论**：不存在的父评论、属于另一新闻的父评论、`status` 为 `pending/rejected` 或已软删的父评论，仍返回 404「回复目标不存在」，不写回复、不通知。
+6. **邮件开关**：A 开启 `feedback_email` 且邮箱已验证 → 收到回复邮件；关闭订阅或邮箱未验证 → 不发送邮件（仍可有站内通知）；通知模块缺失/故意抛错 → 评论仍 200 且已落库，通知旁路无正文日志。
+7. **异步时序**：通知在响应写出后执行，发布后立即查询可能尚未落库（最终一致）；测试用轮询或短暂等待断言。
+8. **无泄露/回归**：公开新闻与评论接口返回体中没有 `userId/user_id`；匿名发布、审核 PATCH、批量审核/删除、原有评论冒烟用例保持通过。
+9. **命令**：`node --check server/news-mysql.cjs`、`npm run lint`、`npm run test`、`npm run build`。

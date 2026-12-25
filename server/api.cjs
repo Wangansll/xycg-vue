@@ -901,6 +901,16 @@ function handleApi(req, res) {
     void handleAdminStats(req, res, p)
     return true
   }
+  if (p === '/api/newsletter' || p.startsWith('/api/newsletter/')) {
+    const { handleNewsletter } = require('./newsletter.cjs')
+    void handleNewsletter(req, res, p)
+    return true
+  }
+  if (p === '/api/admin/emails' || p.startsWith('/api/admin/emails/')) {
+    const { handleEmailAdmin } = require('./email-outbox.cjs')
+    void handleEmailAdmin(req, res, p)
+    return true
+  }
   if (p === '/api/news' || p.startsWith('/api/news/')) {
     if (mysqlDb.enabled()) void handleNewsMysql(req, res, p)
     else void handleNews(req, res, p)

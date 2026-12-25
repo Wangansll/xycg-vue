@@ -167,4 +167,14 @@ server.listen(PORT, HOST, () => {
       }
     },
   })
+  // 通知邮件发件箱 worker：延迟约 1 秒执行首次，之后每 30 秒处理到期邮件（timer.unref，不阻止退出）。
+  // lazy require + catch：邮件模块加载/启动失败只记错误码，不影响 HTTP 服务启动。
+  try {
+    const emailOutbox = require('./email-outbox.cjs')
+    if (emailOutbox && typeof emailOutbox.startEmailWorker === 'function') {
+      emailOutbox.startEmailWorker()
+    }
+  } catch (error) {
+    console.error('[boot] 邮件发件箱 worker 启动失败：' + ((error && error.code) || 'unexpected_error'))
+  }
 })

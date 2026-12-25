@@ -306,3 +306,79 @@ curl.exe -i -X POST -H "content-type: application/json" -H "origin: http://127.0
 6. `notifyFeedbackUpdate`：有 `userId` 时即使未订阅也创建站内通知；重复调用只有一行并重新未读；`feedbackEmail=1` + 已验证才发邮件；`userId` 为空且 `contact` 为合法邮箱 + 有回复时发一次性邮件（无退订链接）。
 7. `notifyCommentModeration`：无 `userId` 不创建；状态对应标题正确；正文按规则截断；重复审核不新增行。
 8. 通知列表只含当前用户；`POST /api/notifications/:id/read` 对他人的通知返回 404；`read-all` 返回受影响条数。
+
+## 10. 第六轮更新：邮件发件箱 outbox 与评论回复通知
+
+第六轮起，`server/notifications.cjs` 导出四个 helper：`notifyNewsPublished`、`notifyFeedbackUpdate`、`notifyCommentModeration`、**`notifyCommentReply`**（新增）。前四个通知类邮件不再直接调用 `sendMail`，而是**优先写入 `server/email-outbox.cjs` 的持久化队列 `email_outbox`**，由后台 worker（或管理员手动触发）按退避策略重试；完整语义、表结构、管理接口与管理页面见 [EMAIL_OUTBOX.md](./EMAIL_OUTBOX.md)。
+
+### 10.1 通知邮件：入队优先、失败回退
+
+- 每个 helper 仍在开头写站内通知（永不因邮件失败回滚）。
+- 邮件投递统一走 `deliverMail(to, subject, text, { kind, dedupeKey })`（异步）：
+  1. lazy `require('./email-outbox.cjs')` 并 `await enqueueEmail({ to, subject, text, kind, dedupeKey })`；
+  2. 返回 `ok:true` → 已进入 outbox（`deduped:true` 表示同 key 已存在，本次不重复计数）；
+  3. 模块缺失/加载抛错、`enqueueEmail` 抛错或返回 `!ok` → **回退旧行为**：后台直接调用 `verify-send.cjs` 的 `sendMail`（一次性尽力发送，不重试，不写队列）；
+  4. 两条路径都不向调用方 throw；失败只打印错误码，不打印邮箱、主题、正文、token。
+- 变更仅限邮件投递与新增 helper：新闻/反馈/匿名反馈回复/评论审核的**站内通知字段、标题/正文规则、收件条件（订阅开关 + 已验证邮箱）全部保持不变**。`adminNote` 仍只作站内兜底、绝不进入邮件。
+- helper 返回值结构不变（`{ ok, inApp, emails }`）；`emails` 含义细化为「本次**新进入发送通道**的邮件数」：outbox 新入队计 1、`deduped:true` 计 0、回退直接发信成功计 1；**不代表 SMTP 最终送达**（最终送达看 outbox 的 `status`）。因此重复调用同一次通知时 `emails` 可能为 0。
+- `kind` 取值：新闻 `news`、反馈 `feedback`、评论审核 `comment`、评论回复 `comment_reply`（通知类默认 `notification`；匿名订阅推送 `newsletter` 由 newsletter 模块传）。
+- 各 helper 的 `dedupeKey`（重放幂等，不含收件邮箱；>160 字符由 outbox 做 sha256 折叠）：
+  - 新闻：`news:<newsId>:<userId>`
+  - 反馈（登录用户）：`feedback:u:<feedbackId>:<sha256(主题+正文) 前 24 位>`；匿名反馈：`feedback:a:<feedbackId>:<指纹>`
+  - 评论审核：`comment:moderation:<commentId>:<status>:<指纹>`
+  - 评论回复：`comment-reply:<commentId>:<toUserId>`
+- 幂等边界：同一通知「原样重放」只入队一次；状态/回复内容/评论审核状态变化会产生新指纹 → 重新入队。反馈回复内容 A → B → A 的第三次会命中 A 的旧 key 而被去重（用户已收到过 A，可接受）。新闻的进程内 `emailOnlySent` 集合保留，另加持久化 dedupeKey，跨重启也不重复。
+- `notifyNewsPublished` 的 `emailOnlySent` 逻辑保留：仅邮件订阅的用户仍靠「该内容首次出现任何 `news` 通知行」+ 进程内集合 + outbox dedupeKey 控制重复发信；`inApp` 用户仍以 `INSERT IGNORE` 是否新插入决定本次是否发邮件。
+
+### 10.2 `notifyCommentReply(payload)`（新增导出）
+
+由 `server/news-mysql.cjs` 的评论回复通知接线调用（并行成员负责）：仅当被回复的父评论 `user_id` 非空（父评论作者是登录用户）且回复者不是父评论作者时触发；匿名回复者也可通知对方；匿名父评论无法通知；自回复不通知。调用方 lazy require + `Promise.resolve(...).catch(() => {})`，不阻塞/回滚评论发布。
+
+入参：
+
+```js
+{
+  toUserId,        // 被回复评论作者的用户 id（必填；为空直接返回）
+  commentId,       // 本次新增回复的评论 id（必填）
+  newsId,          // 所属新闻 id
+  newsTitle,       // 新闻标题（可空，兜底「内容」，截断 100）
+  replyContent,    // 回复正文（截断 200）
+  replierName,     // 回复者昵称（可空，兜底「有人」，截断 64）
+  parentAuthor,    // 被回复者原昵称（可选，当前仅接收、未用于文案/存储）
+}
+```
+
+行为：
+
+- `toUserId` 为空：直接返回 `{ ok:true, skipped:'no-user' }`，不查库不写库；`commentId` 为空 → `{ ok:false, skipped:'missing-comment-id' }`；DB 未启用 → `{ ok:false, skipped:'db-disabled' }`。**永不向调用方 throw**。
+- **站内通知始终创建（不要求订阅开关）**：`kind='comment'`、`source_id='reply:'+commentId`（与审核通知的 `source_id=commentId` 区分，同一评论的审核通知与回复通知是两行）、`title='你的评论有新回复'`、`body='《'+newsTitle+'》'+(replierName||'有人')+' 回复了你：'+replyContent截断200`（整体 ≤1000）、`link='/news/'+encodeURIComponent(newsId)`（newsId 为空则 `null`）。upsert 逻辑与现有 helper 一致：重复触发时更新标题/正文/链接/`created_at` 并清空 `read_at` 重新未读，不新增行。
+- **邮件**：仅当该用户 `subscriptions.feedback_email = 1` 且 `user_contacts.email_verified = 1`、邮箱合法且退订 token 非空，并且 `newsId` 非空时发送：
+  - 主题：`数科云栖校园 · 你的评论有新回复`
+  - 正文（纯文本）：含新闻标题、回复者、回复内容（截断 200）、原文链接 `${BASE_URL}/news/${encodeURIComponent(newsId)}`、退订链接 `${BASE_URL}/unsubscribe?token=${token}&type=feedback`，并提示可在站内「通知中心」管理订阅。
+  - 走 10.1 的入队优先/失败回退路径；`dedupeKey='comment-reply:'+commentId+':'+toUserId`（同一条新增回复重复触发只入队一次）。
+- 返回 `{ ok:true, inApp:1, emails:0|1 }`；邮件入队/发送失败不影响已创建的站内通知；helper 内部异常返回 `{ ok:false }` 不 throw。
+
+### 10.3 `notifyNewsPublished` 末尾触发匿名邮件订阅推送
+
+- 仅 `status === 'published'`（其余状态在函数开头直接跳过，不触发 newsletter）；在登录订阅用户（站内通知 + 邮件入队）**全部处理完之后**，函数末尾 lazy 调用：
+
+  ```js
+  const newsletter = require('./newsletter.cjs')
+  newsletter.notifyNewsletterSubscribers({ id: news.id, title: news.title, summary: news.summary })
+  ```
+
+- 调用方式：同步 try/catch 包住 `require` 与调用（模块/函数缺失、同步抛错直接忽略），返回的 Promise 用 `Promise.resolve(...).catch(...)` 捕获，只记错误码（`[notifications] newsletter notify failed: ...` / `unavailable`）。**不 await**，newsletter 慢/失败不阻塞或影响上面的站内通知、邮件入队与 `notifyNewsPublished` 的返回（仍为 `{ ok:true, inApp, emails }`）。
+- 每次 `notifyNewsPublished(published)` 调用末尾触发一次；重复/编辑再次发布同一新闻时也会调用，但 newsletter 模块自身用 outbox `dedupeKey='newsletter:<newsId>:<订阅行 id>'` 保证同一订阅者同一新闻不重复入队（见 NEWSLETTER.md）。
+- 登录用户的账号订阅（`subscriptions`）与匿名邮件订阅（`newsletter_subscriptions`）相互独立；相互不影响。
+
+### 10.4 旧文档条目说明（以本节为准）
+
+- 第 4 节中「三个异步 helper」「通读 helper 的返回/邮件」现为四个 helper；第 4 节各 helper 的站内通知规则、标题/正文/收件条件仍有效。
+- 第 8 节「邮件发送异步尽力而为」「SMTP 故障仅回退站内」「失败的邮件不会自动重发队列」描述的是**旧行为 / outbox 不可用时的回退路径**。启用 MySQL 且 outbox 可用时，通知邮件先入 `email_outbox`，失败由 worker 按 60/300/900/1800 秒退避重试，超过 `max_attempts`（默认 5）标记 `failed`，管理员可在 `/admin/emails` 查看并「重发」。
+- 第 4 节「不返回 token」等隐私约定不变：管理接口不返回邮件 `body`（退订 token 只在正文里），日志不打印 token/邮箱/正文。
+
+### 10.5 验证要点（第六轮）
+
+- `node --check server/email-outbox.cjs server/notifications.cjs server/index.cjs`（逐文件）；`npm run lint`、`npm run test`、`npm run build`。
+- 临时 mock 自测（已执行 144 项断言全部通过，临时文件已删除）：入队幂等/去重、正文截断、失败退避 60/300/900/1800 秒、第 5 次失败标记 `failed`、`failed` 后管理员 retry 重置、滞留 `sending`（>10 分钟）回收、原子领取冲突 `skipped`、单飞并发只发送一次、worker `unref` 与单例/停止、管理接口 401/403/404/405/409/503、列表掩码且不含正文、`notifyCommentReply` 站内/邮件/幂等/未订阅只发站内/`toUserId` 为空、`notifyFeedbackUpdate`/`notifyCommentModeration` 入队且内容不变、`notifyNewsPublished` 入队 + newsletter 末尾调用（resolve/reject/缺失/同步抛错）、outbox 返回 `!ok`/抛错/模块缺失时回退直接 `sendMail`。
+- 接口冒烟与运维操作见 EMAIL_OUTBOX.md 第 6 节。

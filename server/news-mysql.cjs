@@ -435,29 +435,76 @@ async function resolveCommentUserId(req) {
   }
 }
 
+/**
+ * 评论回复通知（可选旁路）：被回复的父评论属于某个登录用户，且回复者不是父评论作者时，
+ * 发布成功后异步触发。server/notifications.cjs 由并行任务提供 notifyCommentReply：
+ * lazy require；模块缺失、同步抛错或异步拒绝全部被吞掉，绝不阻塞/回滚评论发布；
+ * 不打印评论正文，也不向公开接口暴露 user_id。匿名回复者同样可以通知被回复的登录用户。
+ */
+function dispatchReplyNotification({ parent, userId, commentId, newsId, newsTitle, replyContent, replierName }) {
+  try {
+    if (!parent || parent.user_id == null) return
+    const toUserId = String(parent.user_id).trim()
+    if (!toUserId) return
+    // 自回复不通知；userId 为 NULL（匿名回复者）时比较结果必不相等，照常通知对方。
+    if (toUserId === String(userId || '')) return
+    Promise.resolve()
+      .then(async () => {
+        const notifications = require('./notifications.cjs')
+        if (!notifications || typeof notifications.notifyCommentReply !== 'function') return
+        await notifications.notifyCommentReply({
+          toUserId,
+          commentId,
+          newsId: String(newsId),
+          newsTitle: String(newsTitle || ''),
+          replyContent,
+          replierName,
+          parentAuthor: parent.author || '',
+        })
+      })
+      .catch(() => {})
+  } catch (error) {
+    /* 通知是尽力而为的旁路：失败忽略，不影响评论发布 */
+  }
+}
+
 async function addComment(req, res, newsId, body) {
-  const rows = await db.query('SELECT id FROM news WHERE id = ? LIMIT 1', [String(newsId)])
+  const rows = await db.query('SELECT id, title FROM news WHERE id = ? LIMIT 1', [String(newsId)])
   if (!rows[0]) return bad(res, 404, '新闻不存在')
+  const newsRow = rows[0]
   const content = cleanText(body.content, 1000)
   if (!content) return bad(res, 400, '评论内容不能为空')
   const author = cleanText(body.author, 64) || '本机访客'
   const parentId = body.parentId ? cleanText(body.parentId, 64) : null
+  let parent = null
   if (parentId) {
-    const parent = await db.query(
-      "SELECT id FROM news_comments WHERE id = ? AND news_id = ? AND status = 'approved' AND deleted_at IS NULL LIMIT 1",
+    const parentRows = await db.query(
+      "SELECT id, user_id, author FROM news_comments WHERE id = ? AND news_id = ? AND status = 'approved' AND deleted_at IS NULL LIMIT 1",
       [parentId, String(newsId)],
     )
-    if (!parent[0]) return bad(res, 404, '回复目标不存在')
+    parent = parentRows[0] || null
+    if (!parent) return bad(res, 404, '回复目标不存在')
   }
   // 登录用户记录 user_id；匿名/会话异常时存 NULL。公开列表不读取该列，避免泄露。
   const userId = await resolveCommentUserId(req)
+  const commentId = newId('c')
   await db.execute(
     `INSERT INTO news_comments (id, news_id, parent_id, user_id, author, content, status, created_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, NULL)`,
-    [newId('c'), String(newsId), parentId, userId, author, content, db.dbNow()],
+    [commentId, String(newsId), parentId, userId, author, content, db.dbNow()],
   )
   const item = await fetchNewsItem(newsId)
   sendJson(res, 200, item)
+  // 响应已写出，不等待通知；成功 INSERT 后仅在满足条件时异步通知被回复的登录用户。
+  dispatchReplyNotification({
+    parent,
+    userId,
+    commentId,
+    newsId,
+    newsTitle: newsRow.title,
+    replyContent: content,
+    replierName: author,
+  })
 }
 
 async function recordView(req, res, newsId, body) {

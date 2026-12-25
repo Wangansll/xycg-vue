@@ -21,6 +21,9 @@ const LegalView = () => import('./views/LegalView.vue')
 const FeedbackView = () => import('./views/FeedbackView.vue')
 const NotificationsView = () => import('./views/NotificationsView.vue')
 const UnsubscribeView = () => import('./views/UnsubscribeView.vue')
+const NewsletterView = () => import('./views/NewsletterView.vue')
+const NewsletterConfirmView = () => import('./views/NewsletterConfirmView.vue')
+const NewsletterUnsubscribeView = () => import('./views/NewsletterUnsubscribeView.vue')
 const SearchView = () => import('./views/SearchView.vue')
 const NotFoundView = () => import('./views/NotFoundView.vue')
 
@@ -131,6 +134,21 @@ const routes: RouteRecordRaw[] = [
         component: UnsubscribeView,
         meta: { title: '退订邮件通知 · 数科云栖校园' },
       },
+      {
+        path: 'newsletter',
+        component: NewsletterView,
+        meta: { title: '邮件订阅 · 数科云栖校园', nav: 'me' },
+      },
+      {
+        path: 'newsletter/confirm',
+        component: NewsletterConfirmView,
+        meta: { title: '确认邮件订阅 · 数科云栖校园' },
+      },
+      {
+        path: 'newsletter/unsubscribe',
+        component: NewsletterUnsubscribeView,
+        meta: { title: '退订邮件订阅 · 数科云栖校园' },
+      },
       { path: 'search', component: SearchView, meta: { title: '搜索 · 数科云栖校园', nav: 'search' } },
       {
         path: 'notfound',
@@ -170,6 +188,17 @@ const routes: RouteRecordRaw[] = [
         component: () => import('./views/admin/AdminStats.vue'),
         meta: {
           title: '统计看板 · 数科云栖校园',
+          nav: 'admin',
+          layout: 'admin',
+          requiresAuth: true,
+          requiresAdmin: true,
+        },
+      },
+      {
+        path: 'emails',
+        component: () => import('./views/admin/AdminEmails.vue'),
+        meta: {
+          title: '邮件队列 · 数科云栖校园',
           nav: 'admin',
           layout: 'admin',
           requiresAuth: true,

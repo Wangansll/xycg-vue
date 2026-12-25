@@ -195,3 +195,41 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notifications_user_created (user_id, created_at),
   INDEX idx_notifications_user_unread (user_id, read_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 匿名/外部邮箱订阅：公开订阅 + 确认邮件双确认（double opt-in）+ 退订 token。
+CREATE TABLE IF NOT EXISTS newsletter_subscriptions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  status ENUM('pending', 'confirmed', 'unsubscribed') NOT NULL DEFAULT 'pending',
+  confirm_token VARCHAR(64) NOT NULL,
+  unsubscribe_token VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  confirmed_at DATETIME NULL,
+  unsubscribed_at DATETIME NULL,
+  updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_newsletter_email (email),
+  UNIQUE KEY uq_newsletter_confirm (confirm_token),
+  UNIQUE KEY uq_newsletter_unsub (unsubscribe_token),
+  INDEX idx_newsletter_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 邮件发件箱：通知邮件先入队，后台 worker 重试发送；不保存密码/验证码等敏感邮件。
+CREATE TABLE IF NOT EXISTS email_outbox (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  dedupe_key VARCHAR(160) NULL,
+  to_email VARCHAR(190) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  kind VARCHAR(32) NOT NULL DEFAULT 'notification',
+  status ENUM('pending', 'sending', 'sent', 'failed') NOT NULL DEFAULT 'pending',
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  max_attempts INT UNSIGNED NOT NULL DEFAULT 5,
+  last_error VARCHAR(255) NULL,
+  next_attempt_at DATETIME NOT NULL,
+  sent_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_outbox_dedupe (dedupe_key),
+  INDEX idx_outbox_due (status, next_attempt_at),
+  INDEX idx_outbox_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

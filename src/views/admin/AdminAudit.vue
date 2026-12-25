@@ -58,6 +58,18 @@ const ACTION_OPTIONS = [
   { value: 'admin.user.enable', label: '启用用户' },
   { value: 'admin.user.reset_password', label: '管理员重置用户密码' },
   { value: 'admin.user.delete', label: '删除用户' },
+  { value: 'admin.feedback.update', label: '反馈：更新处理状态/回复' },
+  { value: 'admin.feedback.delete', label: '反馈：删除' },
+  { value: 'admin.feedback.bulk', label: '反馈：批量处理状态' },
+  { value: 'admin.feedback.bulk-delete', label: '反馈：批量删除' },
+  { value: 'admin.comment.approve', label: '评论：通过' },
+  { value: 'admin.comment.reject', label: '评论：驳回' },
+  { value: 'admin.comment.pending', label: '评论：设为待审核' },
+  { value: 'admin.comment.delete', label: '评论：删除' },
+  { value: 'admin.comment.bulk_approve', label: '评论：批量通过' },
+  { value: 'admin.comment.bulk_reject', label: '评论：批量驳回' },
+  { value: 'admin.comment.bulk_pending', label: '评论：批量设为待审核' },
+  { value: 'admin.comment.bulk_delete', label: '评论：批量删除' },
 ]
 
 const ACTION_LABELS: Record<string, string> = {
@@ -70,6 +82,18 @@ const ACTION_LABELS: Record<string, string> = {
   'admin.user.enable': '启用用户',
   'admin.user.reset_password': '重置密码',
   'admin.user.delete': '删除用户',
+  'admin.feedback.update': '更新反馈处理/回复',
+  'admin.feedback.delete': '删除反馈',
+  'admin.feedback.bulk': '批量处理反馈',
+  'admin.feedback.bulk-delete': '批量删除反馈',
+  'admin.comment.approve': '通过评论',
+  'admin.comment.reject': '驳回评论',
+  'admin.comment.pending': '评论设为待审核',
+  'admin.comment.delete': '删除评论',
+  'admin.comment.bulk_approve': '批量通过评论',
+  'admin.comment.bulk_reject': '批量驳回评论',
+  'admin.comment.bulk_pending': '批量设为待审核',
+  'admin.comment.bulk_delete': '批量删除评论',
 }
 
 const logs = ref<AuditLogItem[]>([])
@@ -92,6 +116,17 @@ function actionTag(value: string): 'success' | 'warning' | 'danger' | 'info' {
   if (value === 'auth.login.failed' || value === 'admin.user.disable' || value === 'admin.user.delete') {
     return 'danger'
   }
+  if (
+    value === 'admin.feedback.delete' ||
+    value === 'admin.feedback.bulk-delete' ||
+    value === 'admin.comment.delete' ||
+    value === 'admin.comment.bulk_delete' ||
+    value === 'admin.comment.reject' ||
+    value === 'admin.comment.bulk_reject'
+  ) {
+    return 'danger'
+  }
+  if (value === 'admin.comment.approve' || value === 'admin.comment.bulk_approve') return 'success'
   if (value.startsWith('admin.user') || value.startsWith('auth.password')) return 'warning'
   return 'info'
 }
