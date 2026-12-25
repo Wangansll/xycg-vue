@@ -64,13 +64,15 @@ CREATE TABLE IF NOT EXISTS news_comments (
   id VARCHAR(64) PRIMARY KEY,
   news_id VARCHAR(64) NOT NULL,
   parent_id VARCHAR(64) NULL,
+  user_id VARCHAR(64) NULL,
   author VARCHAR(64) NOT NULL DEFAULT '本机访客',
   content VARCHAR(1000) NOT NULL,
   status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'approved',
   created_at DATETIME NOT NULL,
   deleted_at DATETIME NULL,
   INDEX idx_comments_news (news_id, parent_id, created_at),
-  INDEX idx_comments_status (status, created_at)
+  INDEX idx_comments_status (status, created_at),
+  INDEX idx_comments_user (user_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 账号联系方式：注册时完成邮箱验证后写入，用于登录与找回密码。
@@ -146,6 +148,8 @@ CREATE TABLE IF NOT EXISTS feedback (
   page_url VARCHAR(500) NULL,
   status ENUM('open', 'resolved', 'closed') NOT NULL DEFAULT 'open',
   admin_note VARCHAR(1000) NULL,
+  reply VARCHAR(1000) NULL,
+  replied_at DATETIME NULL,
   handled_by VARCHAR(64) NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
@@ -162,4 +166,32 @@ CREATE TABLE IF NOT EXISTS admin_2fa (
   backup_codes JSON NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 内容订阅偏好与退订 token：每用户一行；邮件通知使用已验证邮箱，站内通知不要求邮箱。
+CREATE TABLE IF NOT EXISTS subscriptions (
+  user_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  token VARCHAR(64) NOT NULL,
+  news_in_app TINYINT(1) NOT NULL DEFAULT 0,
+  news_email TINYINT(1) NOT NULL DEFAULT 0,
+  feedback_email TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  UNIQUE KEY uq_subscriptions_token (token)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 站内通知中心：新闻更新、反馈回复、评论审核结果。source_id 用于防止同一来源重复通知。
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL,
+  kind ENUM('news', 'feedback', 'comment', 'system') NOT NULL DEFAULT 'system',
+  title VARCHAR(200) NOT NULL,
+  body VARCHAR(1000) NOT NULL DEFAULT '',
+  link VARCHAR(500) NULL,
+  source_id VARCHAR(100) NULL,
+  read_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  UNIQUE KEY uq_notifications_user_source (user_id, kind, source_id),
+  INDEX idx_notifications_user_created (user_id, created_at),
+  INDEX idx_notifications_user_unread (user_id, read_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -19,6 +19,8 @@ const MeView = () => import('./views/MeView.vue')
 const AuthView = () => import('./views/AuthView.vue')
 const LegalView = () => import('./views/LegalView.vue')
 const FeedbackView = () => import('./views/FeedbackView.vue')
+const NotificationsView = () => import('./views/NotificationsView.vue')
+const UnsubscribeView = () => import('./views/UnsubscribeView.vue')
 const SearchView = () => import('./views/SearchView.vue')
 const NotFoundView = () => import('./views/NotFoundView.vue')
 
@@ -119,6 +121,16 @@ const routes: RouteRecordRaw[] = [
         component: FeedbackView,
         meta: { title: '意见反馈 · 数科云栖校园', nav: 'me' },
       },
+      {
+        path: 'notifications',
+        component: NotificationsView,
+        meta: { title: '通知中心 · 数科云栖校园', nav: 'me' },
+      },
+      {
+        path: 'unsubscribe',
+        component: UnsubscribeView,
+        meta: { title: '退订邮件通知 · 数科云栖校园' },
+      },
       { path: 'search', component: SearchView, meta: { title: '搜索 · 数科云栖校园', nav: 'search' } },
       {
         path: 'notfound',
@@ -152,6 +164,17 @@ const routes: RouteRecordRaw[] = [
         path: 'dashboard',
         component: () => import('./views/admin/AdminDashboard.vue'),
         meta: { title: '后台概览 · 数科云栖校园', nav: 'admin', layout: 'admin', requiresAuth: true },
+      },
+      {
+        path: 'stats',
+        component: () => import('./views/admin/AdminStats.vue'),
+        meta: {
+          title: '统计看板 · 数科云栖校园',
+          nav: 'admin',
+          layout: 'admin',
+          requiresAuth: true,
+          requiresAdmin: true,
+        },
       },
       {
         path: 'news',

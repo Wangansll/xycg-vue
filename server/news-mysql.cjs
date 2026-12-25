@@ -299,6 +299,24 @@ function validatePayload(payload) {
   return ''
 }
 
+/** 发布成功后异步推送订阅通知；通知模块缺失或失败绝不影响新闻保存。 */
+function dispatchNewsPublished(item) {
+  if (!item || item.status !== 'published') return
+  Promise.resolve()
+    .then(() => {
+      const notifications = require('./notifications.cjs')
+      if (notifications && typeof notifications.notifyNewsPublished === 'function') {
+        return notifications.notifyNewsPublished({
+          id: item.id,
+          title: item.title,
+          summary: item.summary,
+          status: item.status,
+        })
+      }
+    })
+    .catch(() => {})
+}
+
 async function createNews(req, res, user) {
   const body = await readJson(req)
   const payload = normalizePayload(body, null, user)
@@ -333,6 +351,7 @@ async function createNews(req, res, user) {
   )
   const item = await fetchNewsItem(id)
   sendJson(res, 201, item)
+  dispatchNewsPublished(item)
 }
 
 async function updateNews(req, res, id, user) {
@@ -368,6 +387,7 @@ async function updateNews(req, res, id, user) {
   )
   const item = await fetchNewsItem(id)
   sendJson(res, 200, item)
+  dispatchNewsPublished(item)
 }
 
 async function deleteNews(req, res, id) {
@@ -399,6 +419,22 @@ async function addCategory(req, res) {
   sendJson(res, 201, { id, name, slug })
 }
 
+/**
+ * 公开评论发布时尽量记录当前登录用户：仅用于写入 news_comments.user_id（后续审核通知）。
+ * 匿名访问、会话失效或认证模块异常一律按匿名（NULL）处理，绝不影响评论发布。
+ */
+async function resolveCommentUserId(req) {
+  try {
+    const auth = require('./auth-mysql.cjs')
+    if (!auth || typeof auth.currentSession !== 'function') return null
+    const session = await auth.currentSession(req)
+    const userId = session && session.user && session.user.id != null ? String(session.user.id).trim() : ''
+    return userId ? userId.slice(0, 64) : null
+  } catch (error) {
+    return null
+  }
+}
+
 async function addComment(req, res, newsId, body) {
   const rows = await db.query('SELECT id FROM news WHERE id = ? LIMIT 1', [String(newsId)])
   if (!rows[0]) return bad(res, 404, '新闻不存在')
@@ -413,10 +449,12 @@ async function addComment(req, res, newsId, body) {
     )
     if (!parent[0]) return bad(res, 404, '回复目标不存在')
   }
+  // 登录用户记录 user_id；匿名/会话异常时存 NULL。公开列表不读取该列，避免泄露。
+  const userId = await resolveCommentUserId(req)
   await db.execute(
-    `INSERT INTO news_comments (id, news_id, parent_id, author, content, status, created_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, 'approved', ?, NULL)`,
-    [newId('c'), String(newsId), parentId, author, content, db.dbNow()],
+    `INSERT INTO news_comments (id, news_id, parent_id, user_id, author, content, status, created_at, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, NULL)`,
+    [newId('c'), String(newsId), parentId, userId, author, content, db.dbNow()],
   )
   const item = await fetchNewsItem(newsId)
   sendJson(res, 200, item)
@@ -474,6 +512,8 @@ function adminCommentItem(row) {
     newsId: String(row.news_id == null ? '' : row.news_id),
     newsTitle: String(row.news_title == null ? '' : row.news_title),
     parentId: row.parent_id ? String(row.parent_id) : null,
+    // 仅后台列表暴露“是否来自登录用户”的标识，不对外公开；值本身不回显在 UI 中。
+    userId: row.user_id ? String(row.user_id) : null,
     author: String(row.author || '本机访客'),
     content: String(row.content || ''),
     status,
@@ -509,6 +549,45 @@ function commentExcerpt(row) {
     .slice(0, 80)
 }
 
+/**
+ * 评论审核结果通知（可选旁路，只有管理员改状态且状态实际变化时才调用）。
+ * server/notifications.cjs 由并行任务提供：lazy require；模块缺失、同步抛错或异步拒绝
+ * 都被吞掉，绝不阻塞/回滚审核，也不影响已经写出的响应。
+ */
+function dispatchModerationNotification(comment, status) {
+  try {
+    const userId = comment && comment.user_id != null ? String(comment.user_id).trim() : ''
+    if (!userId) return
+    Promise.resolve()
+      .then(async () => {
+        const notifications = require('./notifications.cjs')
+        if (!notifications || typeof notifications.notifyCommentModeration !== 'function') return
+        const newsId = String(comment.news_id == null ? '' : comment.news_id)
+        let newsTitle = comment.news_title == null ? '' : String(comment.news_title)
+        if (!newsTitle && newsId) {
+          // 新闻可能已删除：查询失败或缺失时用空串，不影响通知本身。
+          try {
+            const titleRows = await db.query('SELECT title FROM news WHERE id = ? LIMIT 1', [newsId])
+            newsTitle = titleRows[0] && titleRows[0].title ? String(titleRows[0].title) : ''
+          } catch (error) {
+            newsTitle = ''
+          }
+        }
+        await notifications.notifyCommentModeration({
+          userId,
+          commentId: String(comment.id),
+          newsId,
+          newsTitle,
+          status,
+          content: String(comment.content == null ? '' : comment.content),
+        })
+      })
+      .catch(() => {})
+  } catch (error) {
+    /* 通知是尽力而为的旁路：失败忽略，不影响审核结果 */
+  }
+}
+
 /** GET /api/news/admin/comments?status=all|pending|approved|rejected&newsId=&limit=30&offset=0 */
 async function listAdminComments(req, res, query) {
   const status = String(query.status == null ? '' : query.status)
@@ -542,7 +621,7 @@ async function listAdminComments(req, res, query) {
 
   // limit / offset 已收敛为安全整数，直接内联进 LIMIT 子句，避免字符串占位符带来的引号问题。
   const rows = await db.query(
-    `SELECT c.id, c.news_id, c.parent_id, c.author, c.content, c.status, c.created_at, c.deleted_at,
+    `SELECT c.id, c.news_id, c.parent_id, c.user_id, c.author, c.content, c.status, c.created_at, c.deleted_at,
             n.title AS news_title
        FROM news_comments c
        LEFT JOIN news n ON n.id = c.news_id
@@ -571,10 +650,14 @@ async function updateAdminComment(req, res, admin, id) {
     return bad(res, 400, 'status 只能是 approved、rejected 或 pending')
   }
   const rows = await db.query(
-    'SELECT id, news_id, author, content, status FROM news_comments WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+    `SELECT c.id, c.news_id, c.user_id, c.author, c.content, c.status, n.title AS news_title
+       FROM news_comments c
+       LEFT JOIN news n ON n.id = c.news_id
+      WHERE c.id = ? AND c.deleted_at IS NULL LIMIT 1`,
     [String(id)],
   )
   if (!rows[0]) return bad(res, 404, '评论不存在或已删除')
+  const statusChanged = String(rows[0].status) !== status
   await db.execute('UPDATE news_comments SET status = ? WHERE id = ? AND deleted_at IS NULL', [
     status,
     String(id),
@@ -593,6 +676,8 @@ async function updateAdminComment(req, res, admin, id) {
     `newsId=${rows[0].news_id} author=${rows[0].author || ''} status=${rows[0].status}->${status} content=${commentExcerpt(rows[0])}`,
   )
   sendJson(res, 200, { ok: true, item: { id: String(rows[0].id), status } })
+  // 审核结果已写出：仅在状态实际变化且评论记录了登录用户时，异步尽力通知（同一状态重复点击不通知）。
+  if (statusChanged) dispatchModerationNotification(rows[0], status)
 }
 
 /** DELETE /api/news/admin/comments/:id —— 软删除（写 deleted_at），不物理删除评论行。 */
@@ -617,6 +702,101 @@ async function deleteAdminComment(req, res, admin, id) {
     `newsId=${rows[0].news_id} author=${rows[0].author || ''} status=${rows[0].status} content=${commentExcerpt(rows[0])}`,
   )
   sendJson(res, 200, { ok: true })
+}
+
+const BULK_COMMENT_ACTIONS = ['approved', 'rejected', 'pending', 'delete']
+const BULK_COMMENT_MAX_IDS = 100
+
+/**
+ * POST /api/news/admin/comments/bulk —— body { ids: string[], action }
+ * - ids：1..100 个非空字符串，去重后处理；不存在或已软删的评论忽略、不计入统计。
+ * - action：approved | rejected | pending 批量改状态（只写确实变化的行，updated 为实际变更条数；
+ *   其中记录了 user_id 的评论异步尽力发送审核通知）；delete 批量软删（deleted 为实际软删条数，不通知）。
+ * - 审计只写一条批量记录（动作、请求数、结果数与 ID 列表），不写评论正文。
+ */
+async function bulkAdminComments(req, res, admin) {
+  const body = await readJson(req)
+  const rawIds = body && typeof body === 'object' ? body.ids : undefined
+  if (!Array.isArray(rawIds)) return bad(res, 400, 'ids 必须是评论 ID 数组')
+  if (rawIds.length < 1) return bad(res, 400, '请至少选择一条评论')
+  if (rawIds.length > BULK_COMMENT_MAX_IDS) {
+    return bad(res, 400, `一次最多处理 ${BULK_COMMENT_MAX_IDS} 条评论`)
+  }
+  const uniqueIds = []
+  const seen = new Set()
+  for (const raw of rawIds) {
+    if (typeof raw !== 'string' || !raw.trim()) return bad(res, 400, 'ids 只能包含非空字符串')
+    const commentId = raw.trim()
+    if (seen.has(commentId)) continue
+    seen.add(commentId)
+    uniqueIds.push(commentId)
+  }
+  const action = String(body.action == null ? '' : body.action).trim().toLowerCase()
+  if (BULK_COMMENT_ACTIONS.indexOf(action) < 0) {
+    return bad(res, 400, 'action 只能是 approved、rejected、pending 或 delete')
+  }
+
+  const placeholders = uniqueIds.map(() => '?').join(',')
+  if (action === 'delete') {
+    // 软删除：只处理仍存在且未软删的评论；公开接口与后台列表都会因 deleted_at 而不再返回。
+    const existing = await db.query(
+      `SELECT id FROM news_comments WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+      uniqueIds,
+    )
+    let deleted = 0
+    if (existing.length) {
+      const existingIds = existing.map((row) => String(row.id))
+      const existingPlaceholders = existingIds.map(() => '?').join(',')
+      await db.execute(
+        `UPDATE news_comments SET deleted_at = ? WHERE id IN (${existingPlaceholders}) AND deleted_at IS NULL`,
+        [db.dbNow(), ...existingIds],
+      )
+      deleted = existingIds.length
+    }
+    await recordCommentAudit(
+      req,
+      admin,
+      'admin.comment.bulk_delete',
+      'bulk',
+      `action=delete requested=${uniqueIds.length} deleted=${deleted} ids=${uniqueIds.join(',')}`,
+    )
+    sendJson(res, 200, { ok: true, action: 'delete', deleted })
+    return
+  }
+
+  // 状态动作：取出仍然存在且未软删的目标行（含评论所属用户与新闻标题，供状态比较与通知使用）。
+  // news_comments 没有 updated_at 列，与单条 PATCH 一致只更新 status。
+  const rows = await db.query(
+    `SELECT c.id, c.news_id, c.user_id, c.content, c.status, n.title AS news_title
+       FROM news_comments c
+       LEFT JOIN news n ON n.id = c.news_id
+      WHERE c.id IN (${placeholders}) AND c.deleted_at IS NULL`,
+    uniqueIds,
+  )
+  const changedRows = rows.filter((row) => String(row.status) !== action)
+  if (changedRows.length) {
+    const changedPlaceholders = changedRows.map(() => '?').join(',')
+    await db.execute(
+      `UPDATE news_comments SET status = ? WHERE id IN (${changedPlaceholders}) AND deleted_at IS NULL`,
+      [action, ...changedRows.map((row) => String(row.id))],
+    )
+  }
+  const auditAction =
+    action === 'approved'
+      ? 'admin.comment.bulk_approve'
+      : action === 'rejected'
+        ? 'admin.comment.bulk_reject'
+        : 'admin.comment.bulk_pending'
+  await recordCommentAudit(
+    req,
+    admin,
+    auditAction,
+    'bulk',
+    `action=${action} requested=${uniqueIds.length} updated=${changedRows.length} ids=${uniqueIds.join(',')}`,
+  )
+  sendJson(res, 200, { ok: true, action, updated: changedRows.length })
+  // 响应已写出：仅对状态实际变化且记录了 user_id 的评论异步尽力发送审核通知。
+  changedRows.forEach((row) => dispatchModerationNotification(row, action))
 }
 
 /** 把 news.json 快照同步进 MySQL：新增新闻/分类，更新快照字段，不动本站浏览量和评论。 */
@@ -726,6 +906,12 @@ async function handleNewsMysql(req, res, pathname) {
       const admin = await requireUser(req, res, ['admin'])
       if (!admin) return
       const commentId = adminCommentMatch[1] ? safeDecodeSegment(adminCommentMatch[1]) : ''
+      // 批量接口必须先于单条 :id 处理；'bulk' 是保留路径段（评论 id 由服务端生成，不会与之冲突）。
+      if (commentId === 'bulk') {
+        if (req.method !== 'POST') return bad(res, 405, 'Method Not Allowed')
+        await bulkAdminComments(req, res, admin)
+        return
+      }
       if (!commentId) {
         if (req.method !== 'GET') return bad(res, 405, 'Method Not Allowed')
         await listAdminComments(req, res, query)

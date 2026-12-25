@@ -28,6 +28,7 @@ import {
   Lock,
   Plus,
   Tickets,
+  TrendCharts,
   User,
 } from '@element-plus/icons-vue'
 import 'element-plus/dist/index.css'
@@ -42,6 +43,7 @@ const app = getCurrentInstance()?.appContext.app
 if (app && !app.directive('loading')) app.directive('loading', ElLoading.directive)
 
 const activeMenu = computed(() => {
+  if (route.path.startsWith('/admin/stats')) return '/admin/stats'
   if (route.path.startsWith('/admin/news')) return '/admin/news'
   if (route.path.startsWith('/admin/categories')) return '/admin/categories'
   if (route.path.startsWith('/admin/comments')) return '/admin/comments'
@@ -77,6 +79,10 @@ async function logout(): Promise<void> {
           <ElMenuItem index="/admin/dashboard">
             <ElIcon><DataBoard /></ElIcon>
             <span>后台概览</span>
+          </ElMenuItem>
+          <ElMenuItem v-if="auth.user?.role === 'admin'" index="/admin/stats">
+            <ElIcon><TrendCharts /></ElIcon>
+            <span>统计看板</span>
           </ElMenuItem>
           <ElMenuItem index="/admin/news">
             <ElIcon><Document /></ElIcon>

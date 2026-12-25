@@ -1,6 +1,7 @@
 // server/feedback.cjs —— 用户反馈 / 内容纠错的公开提交与后台管理接口
 // 公开：POST /api/feedback（匿名或登录均可；同源校验 + 限流）
-// 后台（仅 admin）：GET /api/feedback/admin、PATCH /api/feedback/admin/:id、DELETE /api/feedback/admin/:id
+// 后台（仅 admin）：GET /api/feedback/admin、POST /api/feedback/admin/bulk、
+//                   PATCH /api/feedback/admin/:id、DELETE /api/feedback/admin/:id
 const crypto = require('crypto')
 const db = require('./mysql-db.cjs')
 const { sendJson, readJson, requireUser, sameOrigin, currentSession } = require('./auth-mysql.cjs')
@@ -14,11 +15,14 @@ const CONTENT_MAX = 2000
 const CONTACT_MAX = 190
 const PAGE_URL_MAX = 500
 const NOTE_MAX = 1000
+const REPLY_MAX = 1000
+const BULK_MAX = 100
+const BULK_ACTIONS = new Set(['open', 'resolved', 'closed', 'delete'])
 const DEFAULT_LIMIT = 30
 const MAX_LIMIT = 100
 const MAX_OFFSET = 1000000
 const FIELDS =
-  'id, user_id, kind, content, contact, page_url, status, admin_note, handled_by, created_at, updated_at'
+  'id, user_id, kind, content, contact, page_url, status, admin_note, reply, replied_at, handled_by, created_at, updated_at'
 
 // 反馈提交限流：每个 IP 10 分钟最多 5 条，登录用户额外 10 分钟最多 10 条（令牌桶匀速回补）。
 const IP_PER_MIN = 0.5
@@ -72,6 +76,8 @@ function feedbackItem(row) {
     pageUrl: text(row.page_url),
     status: String(row.status || 'open'),
     adminNote: text(row.admin_note),
+    reply: text(row.reply),
+    repliedAt: row.replied_at ? db.dateTimeText(row.replied_at) : null,
     handledBy: text(row.handled_by),
     createdAt: db.dateTimeText(row.created_at),
     updatedAt: db.dateTimeText(row.updated_at),
@@ -98,6 +104,21 @@ function writeAudit(req, admin, action, targetId, detail) {
     ).catch(() => {})
   } catch (error) {
     // 审计模块尚未就绪时静默跳过
+  }
+}
+
+/**
+ * 通知并行模块 server/notifications.cjs：懒加载、异步尽力而为。
+ * 模块尚未就绪、同步抛错或 Promise 拒绝都不影响反馈主流程，也不阻塞响应。
+ * 只传反馈编号与处理结果，由通知模块决定站内通知 / 邮件是否发送。
+ */
+function dispatchFeedbackNotification(payload) {
+  try {
+    const notifications = require('./notifications.cjs')
+    if (!notifications || typeof notifications.notifyFeedbackUpdate !== 'function') return
+    Promise.resolve(notifications.notifyFeedbackUpdate(payload)).catch(() => {})
+  } catch (error) {
+    // 通知模块缺失或加载失败时静默跳过
   }
 }
 
@@ -232,7 +253,7 @@ async function listFeedback(req, res, query) {
   })
 }
 
-/** PATCH /api/feedback/admin/:id —— 更新状态与处理备注（至少一项）。 */
+/** PATCH /api/feedback/admin/:id —— 更新状态、内部处理备注与回复用户（至少一项）。 */
 async function updateFeedback(req, res, admin, id) {
   let body
   try {
@@ -247,8 +268,9 @@ async function updateFeedback(req, res, admin, id) {
   }
   const hasStatus = body.status !== undefined
   const hasNote = body.adminNote !== undefined
-  if (!hasStatus && !hasNote) {
-    fail(res, 400, '请提供要更新的状态或处理备注')
+  const hasReply = body.reply !== undefined
+  if (!hasStatus && !hasNote && !hasReply) {
+    fail(res, 400, '请提供要更新的状态、处理备注或用户回复')
     return
   }
   let nextStatus = null
@@ -275,6 +297,22 @@ async function updateFeedback(req, res, admin, id) {
       nextNote = note || null
     }
   }
+  let nextReply = null
+  if (hasReply) {
+    if (body.reply === null) {
+      nextReply = null
+    } else if (typeof body.reply !== 'string') {
+      fail(res, 400, '回复内容格式不正确')
+      return
+    } else {
+      const reply = body.reply.trim()
+      if (reply.length > REPLY_MAX) {
+        fail(res, 400, '回复内容不能超过 ' + REPLY_MAX + ' 个字符')
+        return
+      }
+      nextReply = reply || null
+    }
+  }
 
   const beforeRows = await db.query('SELECT id, status FROM feedback WHERE id = ? LIMIT 1', [id])
   const before = Array.isArray(beforeRows) ? beforeRows[0] : null
@@ -282,6 +320,7 @@ async function updateFeedback(req, res, admin, id) {
     fail(res, 404, '反馈不存在或已被删除')
     return
   }
+  const now = db.dbNow()
   const sets = []
   const params = []
   if (hasStatus) {
@@ -292,8 +331,13 @@ async function updateFeedback(req, res, admin, id) {
     sets.push('admin_note = ?')
     params.push(nextNote)
   }
+  if (hasReply) {
+    // 非空回复写入时刷新 replied_at；清空或空串回复同时清空 replied_at。
+    sets.push('reply = ?', 'replied_at = ?')
+    params.push(nextReply, nextReply ? now : null)
+  }
   sets.push('handled_by = ?', 'updated_at = ?')
-  params.push(String(admin.id), db.dbNow(), id)
+  params.push(String(admin.id), now, id)
   await db.execute(`UPDATE feedback SET ${sets.join(', ')} WHERE id = ?`, params)
 
   const rows = await db.query(`SELECT ${FIELDS} FROM feedback WHERE id = ? LIMIT 1`, [id])
@@ -305,8 +349,121 @@ async function updateFeedback(req, res, admin, id) {
   const detail = []
   if (hasStatus) detail.push('状态 ' + before.status + ' → ' + nextStatus)
   if (hasNote) detail.push('更新处理备注')
+  if (hasReply) detail.push(nextReply ? '更新用户回复' : '清除用户回复')
   writeAudit(req, admin, 'admin.feedback.update', id, detail.join('；'))
+
+  const statusChanged = hasStatus && before.status !== nextStatus
+  // 回复用户或状态发生变化才通知；仅更新内部处理备注不通知用户。
+  const shouldNotify = (hasReply && Boolean(nextReply)) || statusChanged
   sendJson(res, 200, { ok: true, item: feedbackItem(row) })
+  if (shouldNotify) {
+    dispatchFeedbackNotification({
+      feedbackId: String(row.id),
+      userId: row.user_id == null ? null : String(row.user_id),
+      contact: row.contact == null ? null : String(row.contact),
+      status: String(row.status || nextStatus || 'open'),
+      reply: row.reply == null ? null : String(row.reply),
+      adminNote: row.admin_note == null ? null : String(row.admin_note),
+    })
+  }
+}
+
+/**
+ * POST /api/feedback/admin/bulk —— 批量更新状态或批量删除（仅 admin，单次最多 100 条）。
+ * body: { ids: string[], action: 'open' | 'resolved' | 'closed' | 'delete' }
+ * 不存在或已删除的 id 忽略，并在响应里返回 missing 统计。
+ */
+async function bulkFeedback(req, res, admin) {
+  let body
+  try {
+    body = await readJson(req)
+  } catch (error) {
+    fail(res, error && error.status ? error.status : 400, (error && error.message) || '请求不是 JSON')
+    return
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    fail(res, 400, '请求内容格式不正确')
+    return
+  }
+  const action = typeof body.action === 'string' ? body.action.trim() : ''
+  if (!BULK_ACTIONS.has(action)) {
+    fail(res, 400, '批量操作不合法（只支持 open / resolved / closed / delete）')
+    return
+  }
+  if (!Array.isArray(body.ids) || body.ids.length < 1 || body.ids.length > BULK_MAX) {
+    fail(res, 400, '请选择 1-' + BULK_MAX + ' 条要处理的反馈')
+    return
+  }
+  const ids = []
+  const seen = new Set()
+  for (const raw of body.ids) {
+    if (typeof raw !== 'string') {
+      fail(res, 400, '反馈编号格式不正确')
+      return
+    }
+    const value = raw.trim()
+    if (!value || value.length > 64) {
+      fail(res, 400, '反馈编号格式不正确')
+      return
+    }
+    if (seen.has(value)) continue
+    seen.add(value)
+    ids.push(value)
+  }
+  if (!ids.length) {
+    fail(res, 400, '请选择 1-' + BULK_MAX + ' 条要处理的反馈')
+    return
+  }
+  const marks = ids.map(() => '?').join(', ')
+
+  if (action === 'delete') {
+    const result = await db.execute(`DELETE FROM feedback WHERE id IN (${marks})`, ids)
+    const deleted = Math.max(0, Number(result && result.affectedRows) || 0)
+    const missing = Math.max(0, ids.length - deleted)
+    writeAudit(
+      req,
+      admin,
+      'admin.feedback.bulk-delete',
+      'bulk',
+      '批量删除反馈：deleted=' + deleted + '，missing=' + missing,
+    )
+    sendJson(res, 200, { ok: true, action: 'delete', deleted, missing })
+    return
+  }
+
+  const existingRows = await db.query(`SELECT ${FIELDS} FROM feedback WHERE id IN (${marks})`, ids)
+  const existing = Array.isArray(existingRows) ? existingRows : []
+  const existingIds = existing.map((row) => String(row.id))
+  const missing = Math.max(0, ids.length - existingIds.length)
+  if (existingIds.length) {
+    const existingMarks = existingIds.map(() => '?').join(', ')
+    await db.execute(
+      `UPDATE feedback SET status = ?, handled_by = ?, updated_at = ? WHERE id IN (${existingMarks})`,
+      [action, String(admin.id), db.dbNow(), ...existingIds],
+    )
+  }
+  const updated = existingIds.length
+  writeAudit(
+    req,
+    admin,
+    'admin.feedback.bulk',
+    'bulk',
+    '批量更新反馈状态：action=' + action + '，updated=' + updated + '，missing=' + missing,
+  )
+  sendJson(res, 200, { ok: true, action, updated, missing })
+  // 仅对状态实际变化、且留下 user_id 或联系方式的反馈通知用户；失败不影响批量结果。
+  for (const row of existing) {
+    if (String(row.status) === action) continue
+    if (!row.user_id && !row.contact) continue
+    dispatchFeedbackNotification({
+      feedbackId: String(row.id),
+      userId: row.user_id == null ? null : String(row.user_id),
+      contact: row.contact == null ? null : String(row.contact),
+      status: action,
+      reply: row.reply == null ? null : String(row.reply),
+      adminNote: row.admin_note == null ? null : String(row.admin_note),
+    })
+  }
 }
 
 /** DELETE /api/feedback/admin/:id —— 删除反馈记录。 */
@@ -353,8 +510,9 @@ async function handleFeedback(req, res, pathname) {
 
     // 未匹配的子路径直接 404（不暴露后台路由是否存在）。
     const isAdminList = path === '/api/feedback/admin'
-    const match = path.match(/^\/api\/feedback\/admin\/([^/]+)$/)
-    if (!isAdminList && !match) {
+    const isAdminBulk = path === '/api/feedback/admin/bulk'
+    const match = isAdminBulk ? null : path.match(/^\/api\/feedback\/admin\/([^/]+)$/)
+    if (!isAdminList && !isAdminBulk && !match) {
       fail(res, 404, '反馈接口不存在')
       return true
     }
@@ -362,6 +520,16 @@ async function handleFeedback(req, res, pathname) {
     // 以下均为后台管理接口：先鉴权（requireUser 自带同源校验，未登录 401 / 非 admin 403 / 未配置 503）。
     const admin = await requireUser(req, res, ['admin'])
     if (!admin) return true
+
+    // 批量接口必须先于单条 :id 匹配处理，避免把 bulk 当成反馈编号。
+    if (isAdminBulk) {
+      if (method !== 'POST') {
+        methodNotAllowed(res, 'POST')
+        return true
+      }
+      await bulkFeedback(req, res, admin)
+      return true
+    }
 
     if (isAdminList) {
       if (method !== 'GET') {

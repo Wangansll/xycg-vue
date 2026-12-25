@@ -255,6 +255,30 @@ async function migrateAccountScope(client) {
   }
 }
 
+/** 第五轮：反馈回复字段、评论所属用户字段（老库平滑升级）。 */
+async function migrateWave5(client) {
+  const [feedbackCols] = await client.query('SHOW COLUMNS FROM feedback')
+  const feedbackFields = feedbackCols.map((c) => c.Field)
+  if (!feedbackFields.includes('reply')) {
+    await client.query('ALTER TABLE feedback ADD COLUMN reply VARCHAR(1000) NULL AFTER admin_note')
+    console.log('[mysql] feedback 增加 reply 列')
+  }
+  if (!feedbackFields.includes('replied_at')) {
+    await client.query('ALTER TABLE feedback ADD COLUMN replied_at DATETIME NULL AFTER reply')
+    console.log('[mysql] feedback 增加 replied_at 列')
+  }
+  const [commentCols] = await client.query('SHOW COLUMNS FROM news_comments')
+  if (!commentCols.some((c) => c.Field === 'user_id')) {
+    await client.query('ALTER TABLE news_comments ADD COLUMN user_id VARCHAR(64) NULL AFTER parent_id')
+    console.log('[mysql] news_comments 增加 user_id 列')
+  }
+  const [commentIndex] = await client.query("SHOW INDEX FROM news_comments WHERE Key_name = 'idx_comments_user'")
+  if (!commentIndex.length) {
+    await client.query('ALTER TABLE news_comments ADD INDEX idx_comments_user (user_id, created_at)')
+    console.log('[mysql] news_comments 增加 idx_comments_user 索引')
+  }
+}
+
 async function init() {
   const cfg = config()
   const mysql = require('mysql2/promise')
@@ -305,6 +329,7 @@ async function init() {
   await pool.query(schema)
   await migrateUserRoles(pool)
   await migrateAccountScope(pool)
+  await migrateWave5(pool)
   await seedSnapshot(pool)
   await seedAdmin(pool)
   return pool

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { primaryNav } from '../config/navigation'
 import { useAuthStore } from '../stores/auth'
+import NotificationBell from './NotificationBell.vue'
 import SearchIcon from './SearchIcon.vue'
 
 const route = useRoute()
@@ -57,6 +58,7 @@ function goSearch(): void {
           />
         </label>
         <RouterLink class="btn sm" to="/campus?tab=guide">查办事</RouterLink>
+        <NotificationBell v-if="auth.isAuthenticated" />
         <RouterLink
           v-if="auth.user"
           class="hdr-account"
@@ -137,6 +139,18 @@ function goSearch(): void {
 @media (max-width: 980px) {
   .hdr-account {
     display: none;
+  }
+}
+
+/* 小屏（≤380px）给已登录铃铛留出位置，避免头部操作区横向溢出。 */
+@media (max-width: 380px) {
+  .hdr-r {
+    gap: 6px;
+  }
+
+  .hdr-r .hsearch {
+    width: 140px;
+    padding: 0 9px;
   }
 }
 </style>

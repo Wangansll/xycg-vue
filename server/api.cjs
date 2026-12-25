@@ -886,6 +886,21 @@ function handleApi(req, res) {
     void handleAccount(req, res, p)
     return true
   }
+  if (
+    p === '/api/subscriptions' ||
+    p.startsWith('/api/subscriptions/') ||
+    p === '/api/notifications' ||
+    p.startsWith('/api/notifications/')
+  ) {
+    const { handleNotifications } = require('./notifications.cjs')
+    void handleNotifications(req, res, p)
+    return true
+  }
+  if (p === '/api/admin/stats') {
+    const { handleAdminStats } = require('./admin-stats.cjs')
+    void handleAdminStats(req, res, p)
+    return true
+  }
   if (p === '/api/news' || p.startsWith('/api/news/')) {
     if (mysqlDb.enabled()) void handleNewsMysql(req, res, p)
     else void handleNews(req, res, p)
