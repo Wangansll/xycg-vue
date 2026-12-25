@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>3D 路网标注 / 楼梯标记</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 "Microsoft YaHei", system-ui, sans-serif; background: #0f1518; color: #e8eef1; }
+  header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; background: #16212a; border-bottom: 1px solid #24343f; }
+  h1 { font-size: 14px; margin: 0 4px 0 0; font-weight: 700; white-space: nowrap; }
+  .grp { display: flex; gap: 5px; }
+  button { padding: 5px 11px; border: 1px solid #2f4654; border-radius: 7px; background: #1b2933; color: #cfe0e8; font: inherit; cursor: pointer; white-space: nowrap; }
+  button.on { background: #1f6f5c; border-color: #2b8f76; color: #fff; font-weight: 700; }
+  button[data-mode="stair"].on { background: #a33b2e; border-color: #c9553f; }
+  #hint { color: #8aa2ad; font-size: 12.5px; flex: 1 1 260px; min-width: 200px; }
+  #stat { color: #9fe3c4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  main { overflow: auto; height: calc(100vh - 52px); background: #0b1114; }
+  #wrap { position: relative; transform-origin: 0 0; width: 2047px; height: 1152px; }
+  #pic { display: block; width: 2047px; height: 1152px; max-width: none; user-select: none; pointer-events: none; }
+  #cv { position: absolute; left: 0; top: 0; width: 2047px; height: 1152px; cursor: crosshair; }
+  #out { position: fixed; right: 10px; bottom: 10px; width: min(520px, 48vw); height: 230px; background: #0b1114; color: #9fe3c4; border: 1px solid #24343f; border-radius: 10px; padding: 8px; font: 12px/1.45 ui-monospace, Consolas, monospace; display: none; }
+  #err { display: none; padding: 8px 12px; background: #5a1f1a; color: #ffd7d0; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>3D 路网标注</h1>
+  <div class="grp" id="modes">
+    <button data-mode="walk" class="on">步行</button>
+    <button data-mode="ebike">电动车</button>
+    <button data-mode="car">轿车</button>
+    <button data-mode="stair">楼梯标记</button>
+  </div>
+  <div class="grp">
+    <button id="btnFit">适应窗口</button>
+    <button id="btnIn">放大</button>
+    <button id="btnOut">缩小</button>
+    <button id="btnExport">导出</button>
+    <button id="btnClear">清空本模式</button>
+    <label style="display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid #2f4654;border-radius:7px;cursor:pointer">
+      导入 json<input id="fileIn" type="file" accept=".json" style="display:none">
+    </label>
+  </div>
+  <span id="hint">连线模式：左键连点画路，双击结束（不会多加点）。楼梯模式：点现有路段切换「楼梯」。Backspace 退点，Esc 丢弃。</span>
+  <span id="stat">—</span>
+</header>
+<div id="err"></div>
+<main>
+  <div id="wrap">
+    <img id="pic" src="./campus-3d.jpg" alt="校园 3D 底图">
+    <canvas id="cv"></canvas>
+  </div>
+</main>
+<textarea id="out" spellcheck="false"></textarea>
+
+<script>
+(() => {
+  const W = 2047, H = 1152
+  const DATA = {"image":"campus-3d.jpg","width":2047,"height":1152,"segments":[{"id":"m-1","a":"0.56900,0.81740","b":"0.58420,0.85670","modes":["walk"],"stair":false},{"id":"m-2","a":"0.58420,0.85670","b":"0.90050,0.59050","modes":["walk"],"stair":false},{"id":"m-3","a":"0.88370,0.55320","b":"0.90050,0.59050","modes":["walk"],"stair":false},{"id":"m-4","a":"0.87510,0.53390","b":"0.88370,0.55320","modes":["walk","ebike","car"],"stair":false},{"id":"m-5","a":"0.87510,0.53390","b":"0.99950,0.42510","modes":["walk","ebike","car"],"stair":false},{"id":"m-6","a":"0.85130,0.49590","b":"0.87510,0.53390","modes":["walk"],"stair":false},{"id":"m-7","a":"0.83640,0.50170","b":"0.85130,0.49590","modes":["walk","ebike"],"stair":false},{"id":"m-8","a":"0.79190,0.53970","b":"0.83640,0.50170","modes":["walk","ebike","car"],"stair":false},{"id":"m-9","a":"0.77270,0.51010","b":"0.79190,0.53970","modes":["walk","ebike","car"],"stair":false},{"id":"m-10","a":"0.67650,0.43420","b":"0.77270,0.51010","modes":["walk","ebike","car"],"stair":false},{"id":"m-11","a":"0.65770,0.44320","b":"0.67650,0.43420","modes":["walk","ebike","car"],"stair":false},{"id":"m-12","a":"0.60560,0.56730","b":"0.65770,0.44320","modes":["walk","ebike","car"],"stair":false},{"id":"m-13","a":"0.50170,0.64710","b":"0.60560,0.56730","modes":["walk","ebike","car"],"stair":false},{"id":"m-14","a":"0.47300,0.56150","b":"0.50170,0.64710","modes":["walk","car"],"stair":false},{"id":"m-15","a":"0.47300,0.56150","b":"0.52270,0.70680","modes":["walk"],"stair":false},{"id":"m-16","a":"0.52270,0.70680","b":"0.56370,0.66150","modes":["walk"],"stair":false},{"id":"m-17","a":"0.52410,0.71200","b":"0.56370,0.66150","modes":["walk"],"stair":false},{"id":"m-18","a":"0.48090,0.71810","b":"0.52410,0.71200","modes":["walk"],"stair":false},{"id":"m-19","a":"0.50170,0.64710","b":"0.52410,0.71200","modes":["walk"],"stair":false},{"id":"m-20","a":"0.67650,0.43420","b":"0.70180,0.42880","modes":["walk","ebike","car"],"stair":false},{"id":"m-21","a":"0.67000,0.42070","b":"0.67650,0.43420","modes":["walk","ebike","car"],"stair":false},{"id":"m-22","a":"0.65590,0.42520","b":"0.67000,0.42070","modes":["walk","ebike","car"],"stair":false},{"id":"m-23","a":"0.64420,0.38050","b":"0.65590,0.42520","modes":["walk"],"stair":false},{"id":"m-24","a":"0.65590,0.42520","b":"0.65770,0.44320","modes":["walk","ebike","car"],"stair":false},{"id":"m-25","a":"0.58600,0.55900","b":"0.60560,0.56730","modes":["walk"],"stair":false},{"id":"m-26","a":"0.55090,0.56730","b":"0.58600,0.55900","modes":["walk"],"stair":false},{"id":"m-27","a":"0.52630,0.52810","b":"0.55090,0.56730","modes":["walk"],"stair":false},{"id":"m-28","a":"0.50820,0.52100","b":"0.52630,0.52810","modes":["walk"],"stair":false},{"id":"m-29","a":"0.42750,0.57820","b":"0.50820,0.52100","modes":["walk","ebike"],"stair":false},{"id":"m-30","a":"0.40510,0.54870","b":"0.42750,0.57820","modes":["walk"],"stair":false},{"id":"m-31","a":"0.40510,0.54870","b":"0.40870,0.50040","modes":["walk","ebike"],"stair":false},{"id":"m-32","a":"0.39130,0.45870","b":"0.40870,0.50040","modes":["walk","ebike"],"stair":false},{"id":"m-33","a":"0.36640,0.43610","b":"0.39130,0.45870","modes":["walk","ebike"],"stair":false},{"id":"m-34","a":"0.32620,0.42260","b":"0.36640,0.43610","modes":["walk","ebike"],"stair":false},{"id":"m-35","a":"0.30880,0.41940","b":"0.32620,0.42260","modes":["walk","ebike"],"stair":false},{"id":"m-36","a":"0.23140,0.47220","b":"0.30880,0.41940","modes":["walk","ebike"],"stair":false},{"id":"m-37","a":"0.21330,0.48890","b":"0.23140,0.47220","modes":["walk","ebike"],"stair":false},{"id":"m-38","a":"0.20420,0.51690","b":"0.21330,0.48890","modes":["walk","ebike"],"stair":false},{"id":"m-39","a":"0.21050,0.47350","b":"0.21330,0.48890","modes":["walk","ebike"],"stair":false},{"id":"m-40","a":"0.21050,0.47350","b":"0.21680,0.45630","modes":["walk","ebike"],"stair":false},{"id":"m-41","a":"0.19930,0.39160","b":"0.21680,0.45630","modes":["walk","ebike"],"stair":false},{"id":"m-42","a":"0.19930,0.39160","b":"0.20390,0.37140","modes":["walk","ebike"],"stair":false},{"id":"m-43","a":"0.19020,0.34410","b":"0.20390,0.37140","modes":["walk","ebike"],"stair":false},{"id":"m-44","a":"0.13640,0.22910","b":"0.15490,0.24740","modes":["walk","ebike"],"stair":false},{"id":"m-45","a":"0.14000,0.26070","b":"0.15490,0.24740","modes":["walk","ebike"],"stair":false},{"id":"m-46","a":"0.14000,0.26070","b":"0.16510,0.22640","modes":["walk"],"stair":false},{"id":"m-47","a":"0.15490,0.24740","b":"0.16510,0.22640","modes":["walk","ebike"],"stair":false},{"id":"m-48","a":"0.15490,0.24740","b":"0.19360,0.28000","modes":["walk","ebike"],"stair":false},{"id":"m-49","a":"0.17760,0.28960","b":"0.19360,0.28000","modes":["walk","ebike"],"stair":false},{"id":"m-50","a":"0.19360,0.28000","b":"0.21310,0.30200","modes":["walk","ebike"],"stair":false},{"id":"m-51","a":"0.21310,0.30200","b":"0.22790,0.30690","modes":["walk","ebike"],"stair":false},{"id":"m-52","a":"0.20390,0.37140","b":"0.21310,0.30200","modes":["walk","ebike"],"stair":false},{"id":"m-53","a":"0.19250,0.42060","b":"0.19930,0.39160","modes":["walk","ebike"],"stair":false},{"id":"m-54","a":"0.19930,0.39160","b":"0.23670,0.39000","modes":["walk","ebike"],"stair":false},{"id":"m-55","a":"0.17160,0.48500","b":"0.21680,0.45630","modes":["walk"],"stair":false},{"id":"m-56","a":"0.21680,0.45630","b":"0.24930,0.43340","modes":["walk","ebike"],"stair":false},{"id":"m-57","a":"0.21330,0.48890","b":"0.22460,0.48150","modes":["walk"],"stair":false},{"id":"m-58","a":"0.22460,0.48150","b":"0.24850,0.55940","modes":["walk","car"],"stair":false},{"id":"m-59","a":"0.22000,0.57350","b":"0.24850,0.55940","modes":["walk"],"stair":false},{"id":"m-60","a":"0.22460,0.48150","b":"0.23140,0.47220","modes":["walk"],"stair":false},{"id":"m-61","a":"0.23140,0.47220","b":"0.28490,0.43760","modes":["walk","ebike"],"stair":false},{"id":"m-62","a":"0.28370,0.37510","b":"0.28490,0.43760","modes":["walk","ebike"],"stair":false},{"id":"m-63","a":"0.28490,0.43760","b":"0.30880,0.41940","modes":["walk","ebike"],"stair":false},{"id":"m-64","a":"0.30880,0.41940","b":"0.35260,0.38940","modes":["walk","ebike"],"stair":false},{"id":"m-65","a":"0.35260,0.38940","b":"0.40210,0.37590","modes":["walk","ebike"],"stair":false},{"id":"m-66","a":"0.36640,0.43610","b":"0.36930,0.45880","modes":["walk"],"stair":false},{"id":"m-67","a":"0.36830,0.49660","b":"0.36930,0.45880","modes":["walk"],"stair":false},{"id":"m-68","a":"0.36930,0.45880","b":"0.39230,0.48530","modes":["walk","ebike"],"stair":false},{"id":"m-69","a":"0.39230,0.48530","b":"0.40160,0.52090","modes":["walk","ebike"],"stair":false},{"id":"m-70","a":"0.37860,0.53750","b":"0.40160,0.52090","modes":["walk","ebike"],"stair":false},{"id":"m-71","a":"0.40160,0.52090","b":"0.40510,0.54870","modes":["walk","ebike"],"stair":false},{"id":"m-72","a":"0.38880,0.57930","b":"0.40510,0.54870","modes":["walk","ebike"],"stair":false},{"id":"m-73","a":"0.40510,0.54870","b":"0.42080,0.59830","modes":["walk","ebike"],"stair":false},{"id":"m-74","a":"0.40090,0.61520","b":"0.42080,0.59830","modes":["walk","ebike"],"stair":false},{"id":"m-75","a":"0.42080,0.59830","b":"0.43320,0.63600","modes":["walk","ebike"],"stair":false},{"id":"m-76","a":"0.42040,0.64370","b":"0.43320,0.63600","modes":["walk","ebike"],"stair":false},{"id":"m-77","a":"0.40420,0.65900","b":"0.42040,0.64370","modes":["walk"],"stair":false},{"id":"m-78","a":"0.43320,0.63600","b":"0.45270,0.68760","modes":["walk","ebike"],"stair":false},{"id":"m-79","a":"0.42510,0.71160","b":"0.45270,0.68760","modes":["walk","ebike"],"stair":false},{"id":"m-80","a":"0.38220,0.74610","b":"0.42510,0.71160","modes":["walk","ebike"],"stair":false},{"id":"m-81","a":"0.37300,0.70980","b":"0.38220,0.74610","modes":["walk","ebike"],"stair":false},{"id":"m-82","a":"0.36090,0.76840","b":"0.38220,0.74610","modes":["walk","ebike"],"stair":false},{"id":"m-83","a":"0.32240,0.74660","b":"0.36090,0.76840","modes":["walk","ebike"],"stair":false},{"id":"m-84","a":"0.32240,0.74660","b":"0.32970,0.71770","modes":["walk","ebike"],"stair":false},{"id":"m-85","a":"0.45270,0.68760","b":"0.50170,0.64710","modes":["walk","ebike"],"stair":false},{"id":"m-86","a":"0.47300,0.56150","b":"0.52410,0.71200","modes":["walk"],"stair":false},{"id":"m-87","a":"0.52410,0.71200","b":"0.53680,0.74000","modes":["walk"],"stair":false},{"id":"m-88","a":"0.53680,0.74000","b":"0.56900,0.81740","modes":["walk","ebike","car"],"stair":false},{"id":"m-89","a":"0.52270,0.70680","b":"0.53680,0.74000","modes":["walk"],"stair":false},{"id":"m-90","a":"0.50170,0.64710","b":"0.52270,0.70680","modes":["walk"],"stair":false},{"id":"m-91","a":"0.58040,0.47880","b":"0.58600,0.55900","modes":["walk"],"stair":false},{"id":"m-92","a":"0.53360,0.45730","b":"0.58040,0.47880","modes":["walk"],"stair":false},{"id":"m-93","a":"0.51390,0.49290","b":"0.53360,0.45730","modes":["walk"],"stair":false},{"id":"m-94","a":"0.51390,0.49290","b":"0.51480,0.44970","modes":["walk"],"stair":false},{"id":"m-95","a":"0.51390,0.49290","b":"0.52630,0.52810","modes":["walk"],"stair":false},{"id":"m-96","a":"0.50820,0.52100","b":"0.51390,0.49290","modes":["walk"],"stair":false},{"id":"m-97","a":"0.51480,0.44970","b":"0.53930,0.41130","modes":["walk"],"stair":false},{"id":"m-98","a":"0.52330,0.40910","b":"0.53930,0.41130","modes":["walk"],"stair":false},{"id":"m-99","a":"0.50870,0.39790","b":"0.52330,0.40910","modes":["walk","ebike"],"stair":false},{"id":"m-100","a":"0.50870,0.39790","b":"0.51530,0.37880","modes":["walk","ebike"],"stair":false},{"id":"m-101","a":"0.49840,0.48910","b":"0.51480,0.44970","modes":["walk"],"stair":false},{"id":"m-102","a":"0.49840,0.48910","b":"0.50820,0.52100","modes":["walk"],"stair":false},{"id":"m-103","a":"0.53930,0.41130","b":"0.56700,0.39680","modes":["walk"],"stair":false},{"id":"m-104","a":"0.56700,0.39680","b":"0.56830,0.36770","modes":["walk","ebike"],"stair":false},{"id":"m-105","a":"0.56700,0.39680","b":"0.58490,0.38870","modes":["walk","ebike"],"stair":false},{"id":"m-106","a":"0.58490,0.38870","b":"0.59400,0.37100","modes":["walk","ebike"],"stair":false},{"id":"m-107","a":"0.59400,0.37100","b":"0.60850,0.33350","modes":["walk","ebike","car"],"stair":false},{"id":"m-108","a":"0.60850,0.33350","b":"0.62460,0.29660","modes":["walk","ebike","car"],"stair":false},{"id":"m-109","a":"0.59860,0.29460","b":"0.60850,0.33350","modes":["walk","ebike"],"stair":false},{"id":"m-110","a":"0.58090,0.28270","b":"0.59860,0.29460","modes":["walk","ebike"],"stair":false},{"id":"m-111","a":"0.57580,0.30280","b":"0.58090,0.28270","modes":["walk","ebike"],"stair":false},{"id":"m-112","a":"0.58090,0.28270","b":"0.58970,0.25280","modes":["walk","ebike"],"stair":false},{"id":"m-113","a":"0.53610,0.24670","b":"0.58090,0.28270","modes":["walk","ebike"],"stair":false},{"id":"m-114","a":"0.53070,0.26310","b":"0.53610,0.24670","modes":["walk","ebike"],"stair":false},{"id":"m-115","a":"0.53610,0.24670","b":"0.54280,0.22180","modes":["walk","ebike"],"stair":false},{"id":"m-116","a":"0.52620,0.23930","b":"0.53610,0.24670","modes":["walk","ebike"],"stair":false},{"id":"m-117","a":"0.49070,0.24540","b":"0.52620,0.23930","modes":["walk","ebike"],"stair":false},{"id":"m-118","a":"0.59400,0.37100","b":"0.63980,0.40590","modes":["walk","ebike"],"stair":false},{"id":"m-119","a":"0.63980,0.40590","b":"0.64420,0.38050","modes":["walk","ebike"],"stair":false},{"id":"m-120","a":"0.63980,0.40590","b":"0.65590,0.42520","modes":["walk","ebike"],"stair":false},{"id":"m-121","a":"0.67000,0.42070","b":"0.68340,0.37220","modes":["walk"],"stair":false},{"id":"m-122","a":"0.60850,0.33350","b":"0.64220,0.33760","modes":["walk"],"stair":false},{"id":"m-123","a":"0.64220,0.33760","b":"0.73400,0.36800","modes":["walk"],"stair":false},{"id":"m-124","a":"0.73400,0.36800","b":"0.76540,0.34520","modes":["walk"],"stair":false},{"id":"m-125","a":"0.68340,0.37220","b":"0.71270,0.38990","modes":["walk"],"stair":false},{"id":"m-126","a":"0.71270,0.38990","b":"0.73400,0.36800","modes":["walk"],"stair":false},{"id":"m-127","a":"0.74570,0.30340","b":"0.76540,0.34520","modes":["walk"],"stair":false},{"id":"m-128","a":"0.72510,0.31310","b":"0.74570,0.30340","modes":["walk"],"stair":false},{"id":"m-129","a":"0.74570,0.30340","b":"0.76180,0.28540","modes":["walk"],"stair":false},{"id":"m-130","a":"0.71880,0.24560","b":"0.74570,0.30340","modes":["walk"],"stair":false},{"id":"m-131","a":"0.69900,0.25610","b":"0.71880,0.24560","modes":["walk"],"stair":false},{"id":"m-132","a":"0.71880,0.24560","b":"0.73490,0.23170","modes":["walk"],"stair":false},{"id":"m-133","a":"0.70790,0.22460","b":"0.71880,0.24560","modes":["walk"],"stair":false},{"id":"m-134","a":"0.69320,0.21990","b":"0.70790,0.22460","modes":["walk"],"stair":false},{"id":"m-135","a":"0.69320,0.21990","b":"0.69490,0.19160","modes":["walk"],"stair":false},{"id":"m-136","a":"0.76540,0.34520","b":"0.79120,0.34860","modes":["walk"],"stair":false},{"id":"m-137","a":"0.79120,0.34860","b":"0.79810,0.36340","modes":["walk","ebike"],"stair":false},{"id":"m-138","a":"0.77670,0.38050","b":"0.79810,0.36340","modes":["walk","ebike","car"],"stair":false},{"id":"m-139","a":"0.79120,0.34860","b":"0.80310,0.32660","modes":["walk","ebike"],"stair":false},{"id":"m-140","a":"0.80310,0.32660","b":"0.81930,0.30430","modes":["walk","ebike"],"stair":false},{"id":"m-141","a":"0.81930,0.30430","b":"0.82740,0.31350","modes":["walk","ebike"],"stair":false},{"id":"m-142","a":"0.81930,0.30430","b":"0.82400,0.26170","modes":["walk","ebike"],"stair":false},{"id":"m-143","a":"0.81380,0.24310","b":"0.82400,0.26170","modes":["walk","ebike"],"stair":false},{"id":"m-144","a":"0.82400,0.26170","b":"0.83670,0.24540","modes":["walk","ebike"],"stair":false},{"id":"m-145","a":"0.79810,0.36340","b":"0.83620,0.44210","modes":["walk","ebike"],"stair":false},{"id":"m-146","a":"0.83620,0.44210","b":"0.84800,0.47780","modes":["walk","ebike","car"],"stair":false},{"id":"m-147","a":"0.83640,0.50170","b":"0.84800,0.47780","modes":["walk","ebike","car"],"stair":false},{"id":"m-148","a":"0.87510,0.53390","b":"0.88930,0.50730","modes":["walk"],"stair":false},{"id":"m-149","a":"0.79190,0.53970","b":"0.88370,0.55320","modes":["walk"],"stair":false},{"id":"m-150","a":"0.79190,0.53970","b":"0.81800,0.60570","modes":["walk","ebike","car"],"stair":false},{"id":"m-151","a":"0.81800,0.60570","b":"0.88370,0.55320","modes":["walk","ebike","car"],"stair":false},{"id":"m-152","a":"0.60560,0.56730","b":"0.64920,0.58880","modes":["walk","ebike","car"],"stair":false},{"id":"m-153","a":"0.64920,0.58880","b":"0.66860,0.63530","modes":["walk","ebike","car"],"stair":false},{"id":"m-154","a":"0.57370,0.71330","b":"0.66860,0.63530","modes":["walk","ebike","car"],"stair":false},{"id":"m-155","a":"0.53680,0.74000","b":"0.57370,0.71330","modes":["walk","ebike"],"stair":false},{"id":"m-156","a":"0.39160,0.85860","b":"0.53680,0.74000","modes":["walk","car"],"stair":false},{"id":"m-157","a":"0.36090,0.76840","b":"0.39160,0.85860","modes":["walk","ebike","car"],"stair":false},{"id":"m-158","a":"0.25210,0.70790","b":"0.32240,0.74660","modes":["walk"],"stair":false},{"id":"m-159","a":"0.24450,0.64950","b":"0.25210,0.70790","modes":["walk","car"],"stair":false},{"id":"m-160","a":"0.24450,0.64950","b":"0.27080,0.62320","modes":["walk","car"],"stair":false},{"id":"m-161","a":"0.27080,0.62320","b":"0.27170,0.58780","modes":["walk","car"],"stair":false},{"id":"m-162","a":"0.24850,0.55940","b":"0.27170,0.58780","modes":["walk","car"],"stair":false},{"id":"m-163","a":"0.53680,0.74000","b":"0.66860,0.63530","modes":["ebike"],"stair":false},{"id":"m-164","a":"0.40510,0.54870","b":"0.45270,0.68760","modes":["ebike"],"stair":false},{"id":"m-165","a":"0.40420,0.65900","b":"0.42510,0.71160","modes":["ebike"],"stair":false},{"id":"m-166","a":"0.59400,0.37100","b":"0.65590,0.42520","modes":["ebike","car"],"stair":false},{"id":"m-167","a":"0.79810,0.36340","b":"0.84800,0.47780","modes":["ebike","car"],"stair":false},{"id":"m-168","a":"0.21680,0.45630","b":"0.23140,0.47220","modes":["ebike"],"stair":false},{"id":"m-169","a":"0.52330,0.40910","b":"0.56700,0.39680","modes":["ebike"],"stair":false},{"id":"m-170","a":"0.85130,0.49590","b":"0.86580,0.48070","modes":["ebike"],"stair":false},{"id":"m-171","a":"0.84800,0.47780","b":"0.86580,0.48070","modes":["ebike"],"stair":false},{"id":"m-172","a":"0.56370,0.66150","b":"0.57370,0.71330","modes":["ebike","car"],"stair":false},{"id":"m-173","a":"0.49500,0.77580","b":"0.53680,0.74000","modes":["ebike"],"stair":false},{"id":"m-174","a":"0.48090,0.71810","b":"0.49500,0.77580","modes":["ebike"],"stair":false},{"id":"m-175","a":"0.39160,0.85860","b":"0.49500,0.77580","modes":["ebike"],"stair":false},{"id":"m-176","a":"0.42080,0.59830","b":"0.42750,0.57820","modes":["ebike"],"stair":false},{"id":"m-177","a":"0.36830,0.49660","b":"0.39230,0.48530","modes":["ebike"],"stair":false},{"id":"m-178","a":"0.17160,0.48500","b":"0.21050,0.47350","modes":["ebike"],"stair":false},{"id":"m-179","a":"0.36090,0.76840","b":"0.60560,0.56730","modes":["car"],"stair":false},{"id":"m-180","a":"0.77270,0.51010","b":"0.81800,0.60570","modes":["car"],"stair":false},{"id":"m-181","a":"0.36090,0.76840","b":"0.50170,0.64710","modes":["car"],"stair":false},{"id":"m-182","a":"0.25210,0.70790","b":"0.36090,0.76840","modes":["car"],"stair":false},{"id":"m-183","a":"0.20420,0.51690","b":"0.22460,0.48150","modes":["car"],"stair":false}]}
+
+  const pic = document.getElementById('pic')
+  const cv = document.getElementById('cv')
+  const ctx = cv.getContext('2d')
+  cv.width = W
+  cv.height = H
+  const outEl = document.getElementById('out')
+  const statEl = document.getElementById('stat')
+  const hintEl = document.getElementById('hint')
+  const errEl = document.getElementById('err')
+  const wrap = document.getElementById('wrap')
+
+  const COLORS = { walk: '#26d0a0', ebike: '#3f9fff', car: '#ff8a3d' }
+  let mode = 'walk'
+  let draft = []
+  const routes = { walk: [], ebike: [], car: [] }
+  let merged = DATA
+  let scale = 1
+
+  const fail = (msg) => { errEl.style.display = 'block'; errEl.textContent = msg }
+
+  function fit() {
+    const avail = document.querySelector('main').clientWidth - 24
+    scale = Math.min(1, Math.max(0.25, avail / W))
+    wrap.style.transform = 'scale(' + scale + ')'
+    wrap.style.marginBottom = (H * scale - H) + 'px'
+    wrap.style.marginRight = (W * scale - W) + 'px'
+  }
+
+  const toNorm = (ev) => {
+    const r = cv.getBoundingClientRect()
+    return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }
+  }
+
+  const segXY = (s) => {
+    const [ax, ay] = s.a.split(',').map(Number)
+    const [bx, by] = s.b.split(',').map(Number)
+    return [ax * W, ay * H, bx * W, by * H]
+  }
+
+  function distToSeg(px, py, x1, y1, x2, y2) {
+    const vx = x2 - x1, vy = y2 - y1
+    const L2 = vx * vx + vy * vy
+    let t = L2 ? ((px - x1) * vx + (py - y1) * vy) / L2 : 0
+    t = Math.max(0, Math.min(1, t))
+    return Math.hypot(px - (x1 + vx * t), py - (y1 + vy * t))
+  }
+
+  function draw() {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, W, H)
+
+    for (const s of merged.segments) {
+      const [x1, y1, x2, y2] = segXY(s)
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2)
+      if (s.stair) {
+        ctx.setLineDash([10, 7]); ctx.lineWidth = 7; ctx.strokeStyle = '#ff3b30'
+      } else {
+        const on = (s.modes || []).includes(mode)
+        ctx.setLineDash([]); ctx.lineWidth = on ? 4 : 1.6
+        ctx.strokeStyle = on ? (COLORS[mode] || '#fff') : 'rgba(255,255,255,.20)'
+      }
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+
+    for (const m of ['walk', 'ebike', 'car']) {
+      ctx.strokeStyle = COLORS[m]; ctx.lineWidth = 6
+      for (const seg of routes[m]) {
+        ctx.beginPath()
+        ctx.moveTo(seg[0][0] * W, seg[0][1] * H)
+        for (const p of seg.slice(1)) ctx.lineTo(p[0] * W, p[1] * H)
+        ctx.stroke()
+      }
+    }
+
+    if (draft.length) {
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([8, 6])
+      ctx.beginPath()
+      ctx.moveTo(draft[0].x * W, draft[0].y * H)
+      for (const p of draft.slice(1)) ctx.lineTo(p.x * W, p.y * H)
+      ctx.stroke(); ctx.setLineDash([])
+      ctx.fillStyle = '#fff'
+      for (const p of draft) { ctx.beginPath(); ctx.arc(p.x * W, p.y * H, 6, 0, Math.PI * 2); ctx.fill() }
+    }
+
+    const stairs = merged.segments.filter(s => s.stair).length
+    statEl.textContent = mode === 'stair'
+      ? ('楼梯 ' + stairs + ' 段 / 共 ' + merged.segments.length + ' 段  ' + Math.round(scale * 100) + '%')
+      : (routes[mode].length + ' 条' + (draft.length ? '（绘制中 ' + draft.length + ' 点）' : '') + '  ' + Math.round(scale * 100) + '%')
+  }
+
+  function commit() {
+    if (draft.length >= 2) routes[mode].push(draft.map(p => [+p.x.toFixed(5), +p.y.toFixed(5)]))
+    draft = []
+    draw()
+  }
+
+  cv.addEventListener('click', (ev) => {
+    const p = toNorm(ev)
+    if (mode === 'stair') {
+      const px = p.x * W, py = p.y * H
+      let best = null, bd = 28 / scale
+      for (const s of merged.segments) {
+        const [x1, y1, x2, y2] = segXY(s)
+        const d = distToSeg(px, py, x1, y1, x2, y2)
+        if (d < bd) { bd = d; best = s }
+      }
+      if (!best) { hintEl.textContent = '这一击 28px 内没有路段，靠近一点再点'; return }
+      best.stair = !best.stair
+      hintEl.textContent = (best.stair ? '已标记楼梯：' : '已取消楼梯：') + best.id + '  ' + best.a + ' → ' + best.b
+      draw()
+      return
+    }
+    draft.push(p)
+    draw()
+  })
+
+  cv.addEventListener('dblclick', (ev) => {
+    if (mode === 'stair') return
+    ev.preventDefault()
+    // 双击会先触发两次 click，去掉这两个重复点再收尾
+    draft.splice(-2, 2)
+    commit()
+  })
+
+  window.addEventListener('keydown', (ev) => {
+    if (mode === 'stair') return
+    const t = ev.target
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) return
+    if (ev.key === 'Enter') commit()
+    else if (ev.key === 'Backspace') { ev.preventDefault(); draft.pop(); draw() }
+    else if (ev.key === 'Escape') { draft = []; draw() }
+  })
+
+  document.getElementById('modes').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-mode]')
+    if (!b) return
+    commit()
+    mode = b.dataset.mode
+    document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x === b))
+    hintEl.textContent = mode === 'stair'
+      ? '点现有路段切换「楼梯」（红色虚线）；改完点导出，覆盖 public/campus-map/roads-merged.json'
+      : '左键连点画路，双击结束；Backspace 退点，Esc 丢弃'
+    draw()
+  })
+
+  document.getElementById('btnFit').addEventListener('click', () => { fit(); draw() })
+  document.getElementById('btnIn').addEventListener('click', () => { scale = Math.min(2, scale * 1.25); wrap.style.transform = 'scale(' + scale + ')'; draw() })
+  document.getElementById('btnOut').addEventListener('click', () => { scale = Math.max(0.2, scale / 1.25); wrap.style.transform = 'scale(' + scale + ')'; draw() })
+
+  document.getElementById('btnExport').addEventListener('click', async () => {
+    let payload
+    if (mode === 'stair') {
+      payload = { image: 'campus-3d.jpg', width: W, height: H, segments: merged.segments }
+    } else {
+      commit()
+      payload = {
+        image: 'campus-3d.jpg', width: W, height: H,
+        walk: routes.walk.map(pts => ({ pts })),
+        ebike: routes.ebike.map(pts => ({ pts })),
+        car: routes.car.map(pts => ({ pts }))
+      }
+    }
+    const text = JSON.stringify(payload)
+    outEl.style.display = 'block'
+    outEl.value = text
+    outEl.select()
+    try { await navigator.clipboard.writeText(text) } catch (e) {}
+    hintEl.textContent = mode === 'stair' ? '已复制完整 roads-merged.json' : '已复制路线 JSON'
+  })
+
+  document.getElementById('btnClear').addEventListener('click', () => {
+    if (mode === 'stair') {
+      if (!confirm('把全部路段的楼梯标记清空？')) return
+      merged.segments.forEach(s => { s.stair = false }); draw(); return
+    }
+    if (!confirm('清空当前模式已画的所有路线？')) return
+    routes[mode] = []; draft = []; draw()
+  })
+
+  document.getElementById('fileIn').addEventListener('change', (ev) => {
+    const f = ev.target.files && ev.target.files[0]
+    if (!f) return
+    const fr = new FileReader()
+    fr.onload = () => {
+      try {
+        const j = JSON.parse(fr.result)
+        const list = Array.isArray(j) ? j : j.segments
+        if (!Array.isArray(list) || !list.length) throw new Error('没有 segments 数组')
+        merged = { segments: list.map((s, i) => ({ id: s.id || ('m-' + (i + 1)), a: s.a, b: s.b, modes: s.modes || ['walk'], stair: !!s.stair })) }
+        hintEl.textContent = '已导入 ' + merged.segments.length + ' 段'
+        draw()
+      } catch (e) { fail('导入失败：' + e.message) }
+    }
+    fr.readAsText(f)
+  })
+
+  pic.addEventListener('error', () => fail('底图 campus-3d.jpg 没加载出来：请确认它和本文件在同一目录（public/campus-map/）'))
+  pic.addEventListener('load', () => { fit(); draw() })
+
+  // 打开时先按窗口适配一次，图没加载完也能画布就位
+  fit()
+  draw()
+})()
+</script>
+</body>
+</html>
