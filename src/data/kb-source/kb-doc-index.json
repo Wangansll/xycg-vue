@@ -1,0 +1,454 @@
+{
+  "school-identity": {
+    "doc": "school-guide",
+    "focus": "一、学校身份与办学性质"
+  },
+  "school-history": {
+    "doc": "school-guide",
+    "focus": "二、学校发展历程"
+  },
+  "school-location": {
+    "doc": "school-guide",
+    "focus": "三、校址与校区"
+  },
+  "school-scale": {
+    "doc": "school-guide",
+    "focus": "四、办学规模"
+  },
+  "school-colleges": {
+    "doc": "school-guide",
+    "focus": "五、学院设置（13个学院）"
+  },
+  "school-majors": {
+    "doc": "school-guide",
+    "focus": "六、本科专业清单"
+  },
+  "school-major-flag": {
+    "doc": "school-guide",
+    "focus": "七、优势专业与一流专业"
+  },
+  "school-major-transfer": {
+    "doc": "school-guide",
+    "focus": "八、转专业"
+  },
+  "school-library": {
+    "doc": "school-guide",
+    "focus": "九、图书馆馆藏"
+  },
+  "school-lab": {
+    "doc": "school-guide",
+    "focus": "十、实验室与算力平台"
+  },
+  "school-research": {
+    "doc": "school-guide",
+    "focus": "十一、研究中心与产业学院"
+  },
+  "school-ai": {
+    "doc": "school-guide",
+    "focus": "十二、AI 与大模型特色"
+  },
+  "school-talent": {
+    "doc": "school-guide",
+    "focus": "十三、特色人才培养班"
+  },
+  "school-honor": {
+    "doc": "school-guide",
+    "focus": "十四、教学成果与荣誉"
+  },
+  "school-admission": {
+    "doc": "school-guide",
+    "focus": "十五、招生与录取"
+  },
+  "school-employment": {
+    "doc": "school-guide",
+    "focus": "十六、就业情况"
+  },
+  "school-culture": {
+    "doc": "school-guide",
+    "focus": "十七、校园文化活动"
+  },
+  "school-fee": {
+    "doc": "school-guide",
+    "focus": "十八、学费与住宿费"
+  },
+  "school-contact": {
+    "doc": "school-guide",
+    "focus": "十九、官方渠道与联系方式"
+  },
+  "off-motto": {
+    "doc": "school-guide",
+    "focus": "二十、校训、校徽、校风学风"
+  },
+  "off-leaders": {
+    "doc": "school-guide",
+    "focus": "二十一、学校领导有哪些"
+  },
+  "off-colleges": {
+    "doc": "school-guide",
+    "focus": "二十二、有哪些二级学院（含办公电话）"
+  },
+  "off-teachers": {
+    "doc": "school-guide",
+    "focus": "二十三、师资力量与科研数据"
+  },
+  "off-honors": {
+    "doc": "school-guide",
+    "focus": "二十四、学校获得过哪些荣誉"
+  },
+  "off-admission": {
+    "doc": "school-guide",
+    "focus": "二十五、招生与就业的联系方式"
+  },
+  "off-calendar": {
+    "doc": "school-guide",
+    "focus": "二十六、校历与作息时间（2026-2027 学年）"
+  },
+  "off-map": {
+    "doc": "school-guide",
+    "focus": "二十七、校园地图与校址"
+  },
+  "school-scholarship": {
+    "doc": "school-guide",
+    "focus": "二十八、奖助学金与助学贷款"
+  },
+  "school-insurance": {
+    "doc": "school-guide",
+    "focus": "二十九、大学生医保与报销"
+  },
+  "school-appeal": {
+    "doc": "school-guide",
+    "focus": "三十、成绩复核申请怎么走"
+  },
+  "school-anti-fraud": {
+    "doc": "school-guide",
+    "focus": "三十一、防范电信网络诈骗"
+  },
+  "campus-zones": {
+    "doc": "campus-guide",
+    "focus": "一、校园四岭分区与设施分布"
+  },
+  "canteen-1": {
+    "doc": "campus-guide",
+    "focus": "二、一食堂（一岭）与档口"
+  },
+  "canteen-2": {
+    "doc": "campus-guide",
+    "focus": "三、二食堂（二岭）与档口"
+  },
+  "canteen-3": {
+    "doc": "campus-guide",
+    "focus": "四、三食堂（三岭）与档口"
+  },
+  "canteen-4": {
+    "doc": "campus-guide",
+    "focus": "五、四食堂（四岭）与档口"
+  },
+  "canteen-sk": {
+    "doc": "campus-guide",
+    "focus": "六、数科食堂"
+  },
+  "food-outside": {
+    "doc": "campus-guide",
+    "focus": "七、校门口有什么吃的"
+  },
+  "campus-store": {
+    "doc": "campus-guide",
+    "focus": "八、超市、眼镜店与理发店"
+  },
+  "dorm": {
+    "doc": "campus-guide",
+    "focus": "九、宿舍配置与门禁"
+  },
+  "dorm-water": {
+    "doc": "campus-guide",
+    "focus": "十、直饮水与淋浴热水"
+  },
+  "dorm-laundry": {
+    "doc": "campus-guide",
+    "focus": "十一、洗衣机按岭分区"
+  },
+  "campus-shuttle": {
+    "doc": "campus-guide",
+    "focus": "十二、校园摆渡车与共享电单车"
+  },
+  "campus-medical": {
+    "doc": "campus-guide",
+    "focus": "十三、医务室与校内报警电话"
+  },
+  "library-borrow": {
+    "doc": "campus-guide",
+    "focus": "十四、图书馆借书、还书与续借"
+  },
+  "campus-yixiaoyuan": {
+    "doc": "campus-guide",
+    "focus": "十五、易校园 App 能办哪些事"
+  },
+  "campus-bldg-rename": {
+    "doc": "campus-guide",
+    "focus": "十六、楼名与门名对照：吉星楼 / 吉美楼 / 吉贤楼 / 吉智楼 / 吉芯楼 / 吉思楼 / 吉山门 / 吉海门"
+  },
+  "campus-gym": {
+    "doc": "campus-guide",
+    "focus": "十七、体育馆与运动场地"
+  },
+  "campus-gate": {
+    "doc": "campus-guide",
+    "focus": "十八、校门与门禁、晚归报备"
+  },
+  "campus-transit": {
+    "doc": "campus-guide",
+    "focus": "十九、周边交通：机场、动车站怎么走"
+  },
+  "campus-electric": {
+    "doc": "campus-guide",
+    "focus": "二十、电动车与充电"
+  },
+  "campus-weather": {
+    "doc": "campus-guide",
+    "focus": "二十一、南宁天气与出行提示"
+  },
+  "campus-club": {
+    "doc": "campus-guide",
+    "focus": "二十二、社团注册与活动场地申请"
+  },
+  "campus-gym-book": {
+    "doc": "campus-guide",
+    "focus": "二十三、体育场馆预约怎么操作"
+  },
+  "campus-bus-stop": {
+    "doc": "campus-guide",
+    "focus": "二十四、校车/摆渡车乘车点与乘车提示"
+  },
+  "campus-secondhand": {
+    "doc": "campus-guide",
+    "focus": "二十五、二手交易注意事项"
+  },
+  "campus-takeout": {
+    "doc": "campus-guide",
+    "focus": "二十六、外卖取餐与配送范围"
+  },
+  "doc-leave": {
+    "doc": "doc-guide",
+    "focus": "一、请假怎么办理（含病假/事假/公假）"
+  },
+  "doc-course": {
+    "doc": "doc-guide",
+    "focus": "二、通识通选课怎么选"
+  },
+  "doc-xueji": {
+    "doc": "doc-guide",
+    "focus": "三、学籍自查与学信网核验"
+  },
+  "doc-health": {
+    "doc": "doc-guide",
+    "focus": "四、新生体检安排"
+  },
+  "doc-lab": {
+    "doc": "doc-guide",
+    "focus": "五、实验室安全准入怎么过"
+  },
+  "doc-match": {
+    "doc": "doc-guide",
+    "focus": "六、校内外竞赛怎么参加"
+  },
+  "doc-league": {
+    "doc": "doc-guide",
+    "focus": "七、入团与团学组织怎么加入"
+  },
+  "doc-mind": {
+    "doc": "doc-guide",
+    "focus": "八、心理普测与心理咨询"
+  },
+  "doc-civil": {
+    "doc": "doc-guide",
+    "focus": "九、校园文明行为规范"
+  },
+  "doc-exam": {
+    "doc": "doc-guide",
+    "focus": "十、补考与缓考怎么申请"
+  },
+  "doc-retake": {
+    "doc": "doc-guide",
+    "focus": "十一、重修怎么报名"
+  },
+  "doc-book": {
+    "doc": "doc-guide",
+    "focus": "十二、教材怎么领、怎么缴费"
+  },
+  "doc-transcript": {
+    "doc": "doc-guide",
+    "focus": "十三、成绩单与在读证明怎么开"
+  },
+  "doc-stamp": {
+    "doc": "doc-guide",
+    "focus": "十四、在校证明与各类盖章去哪办"
+  },
+  "asean-org": {
+    "doc": "asean-guide",
+    "focus": "一、东盟是什么"
+  },
+  "asean-th": {
+    "doc": "asean-guide",
+    "focus": "二、泰国"
+  },
+  "asean-vn": {
+    "doc": "asean-guide",
+    "focus": "三、越南"
+  },
+  "asean-my": {
+    "doc": "asean-guide",
+    "focus": "四、马来西亚"
+  },
+  "asean-sg": {
+    "doc": "asean-guide",
+    "focus": "五、新加坡"
+  },
+  "asean-id": {
+    "doc": "asean-guide",
+    "focus": "六、印度尼西亚"
+  },
+  "asean-ph": {
+    "doc": "asean-guide",
+    "focus": "七、菲律宾"
+  },
+  "asean-kh": {
+    "doc": "asean-guide",
+    "focus": "八、柬埔寨"
+  },
+  "asean-la": {
+    "doc": "asean-guide",
+    "focus": "九、老挝"
+  },
+  "asean-mm": {
+    "doc": "asean-guide",
+    "focus": "十、缅甸"
+  },
+  "asean-bn": {
+    "doc": "asean-guide",
+    "focus": "十一、文莱"
+  },
+  "asean-caexpo": {
+    "doc": "asean-guide",
+    "focus": "十二、中国—东盟博览会"
+  },
+  "asean-rcep": {
+    "doc": "asean-guide",
+    "focus": "十三、RCEP 区域全面经济伙伴关系协定"
+  },
+  "asean-visa": {
+    "doc": "asean-guide",
+    "focus": "十四、去东盟国家的签证"
+  },
+  "asean-currency": {
+    "doc": "asean-guide",
+    "focus": "十五、东盟货币与兑换"
+  },
+  "asean-lang": {
+    "doc": "asean-guide",
+    "focus": "十六、东盟语言与沟通"
+  },
+  "asean-tz": {
+    "doc": "asean-guide",
+    "focus": "十七、时区与插座电压"
+  },
+  "asean-border": {
+    "doc": "asean-guide",
+    "focus": "十八、广西对东盟的陆路口岸"
+  },
+  "asean-climate": {
+    "doc": "asean-guide",
+    "focus": "十九、东盟气候与出行季节"
+  },
+  "asean-ecom": {
+    "doc": "asean-guide",
+    "focus": "二十、面向东盟的跨境电商"
+  },
+  "asean-study": {
+    "doc": "asean-guide",
+    "focus": "二十一、去东盟留学与交换"
+  },
+  "asean-school": {
+    "doc": "asean-guide",
+    "focus": "二十二、学校与东盟高校的合作"
+  },
+  "asean-safety": {
+    "doc": "asean-guide",
+    "focus": "二十三、出行安全与求助"
+  },
+  "geely-profile": {
+    "doc": "geely-guide",
+    "focus": "一、吉利控股集团概况"
+  },
+  "geely-culture": {
+    "doc": "geely-guide",
+    "focus": "二、吉利的企业文化与人才理念"
+  },
+  "geely-rel": {
+    "doc": "geely-guide",
+    "focus": "三、吉利与学校的关系"
+  },
+  "geely-star": {
+    "doc": "geely-guide",
+    "focus": "四、繁星项目是什么"
+  },
+  "geely-jobs": {
+    "doc": "geely-guide",
+    "focus": "五、吉利校招与社招在哪投"
+  },
+  "learn-jwxt": {
+    "doc": "learn-guide",
+    "focus": "一、教务系统在哪、能办什么"
+  },
+  "learn-zhixu": {
+    "doc": "learn-guide",
+    "focus": "二、智圩教学平台怎么用"
+  },
+  "learn-structure": {
+    "doc": "learn-guide",
+    "focus": "三、学部设置与跨学科专业改革"
+  },
+  "learn-project": {
+    "doc": "learn-guide",
+    "focus": "四、项目制教学怎么落地"
+  },
+  "learn-evaluate": {
+    "doc": "learn-guide",
+    "focus": "五、学生评价导向与成长支持"
+  },
+  "learn-exam": {
+    "doc": "learn-guide",
+    "focus": "六、四六级与计算机等级考试"
+  },
+  "learn-review": {
+    "doc": "learn-guide",
+    "focus": "七、期末复习资源指引"
+  },
+  "svc-canteen": {
+    "doc": "service-guide",
+    "focus": "一、食堂点餐怎么用"
+  },
+  "svc-express": {
+    "doc": "service-guide",
+    "focus": "二、快递、报修、课表在哪办"
+  },
+  "svc-analytics": {
+    "doc": "service-guide",
+    "focus": "三、消费分析为什么是空的"
+  },
+  "svc-asean": {
+    "doc": "service-guide",
+    "focus": "四、东盟专区的汇率与翻译"
+  },
+  "svc-print": {
+    "doc": "service-guide",
+    "focus": "五、打印复印与资料装订"
+  },
+  "svc-lost": {
+    "doc": "service-guide",
+    "focus": "六、失物招领怎么走"
+  },
+  "svc-net": {
+    "doc": "service-guide",
+    "focus": "七、校园网与上网认证"
+  }
+}
