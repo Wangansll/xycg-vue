@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#173F7A" />
+    <meta name="robots" content="noindex" />
+    <title>暂时离线 · 数科云栖校园</title>
+    <style>
+      :root {
+        --blue: #173f7a;
+        --blue-soft: #e8eef8;
+        --orange: #c4681c;
+        --ink: #182236;
+        --sub: #66665f;
+        --mute: #969184;
+        --line: #ded4c2;
+        --bg: #f1ebdd;
+        --card: #fffcf4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        padding-left: max(24px, env(safe-area-inset-left, 0px));
+        padding-right: max(24px, env(safe-area-inset-right, 0px));
+        background:
+          radial-gradient(circle at 12% 4%, rgba(36, 90, 158, 0.08), transparent 32%),
+          radial-gradient(circle at 88% 10%, rgba(196, 104, 28, 0.07), transparent 28%), var(--bg);
+        color: var(--ink);
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+      .card {
+        width: min(100%, 460px);
+        padding: 36px 32px 30px;
+        text-align: center;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        box-shadow:
+          0 1px 2px rgba(52, 43, 28, 0.04),
+          0 18px 44px -28px rgba(45, 35, 20, 0.35);
+      }
+      .mark {
+        display: block;
+        width: 84px;
+        height: 84px;
+        margin: 0 auto 18px;
+        border-radius: 22px;
+        box-shadow: 0 12px 24px -14px rgba(23, 63, 122, 0.5);
+      }
+      .eyebrow {
+        margin: 0 0 6px;
+        color: var(--orange);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 2px;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 24px;
+        letter-spacing: -0.2px;
+        line-height: 1.3;
+      }
+      p {
+        margin: 0 0 10px;
+        color: var(--sub);
+        font-size: 14px;
+      }
+      .hint {
+        color: var(--mute);
+        font-size: 12.5px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 22px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 42px;
+        padding: 0 20px;
+        border: 1px solid transparent;
+        border-radius: 11px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .btn.primary {
+        background: var(--blue);
+        color: #fff;
+      }
+      .btn.primary:hover {
+        background: #245a9e;
+      }
+      .btn.ghost {
+        background: #fff;
+        color: var(--blue);
+        border-color: #cfdcf2;
+      }
+      .btn.ghost:hover {
+        background: #f5f9ff;
+      }
+      .btn:focus-visible {
+        outline: 2px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .foot {
+        margin: 22px 0 0;
+        color: var(--mute);
+        font-size: 12px;
+      }
+      @media (max-width: 420px) {
+        .card {
+          padding: 28px 20px 24px;
+        }
+        .actions .btn {
+          flex: 1 1 130px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img class="mark" src="/icon-192.png" width="84" height="84" alt="数科云栖校园图标" />
+      <p class="eyebrow">OFFLINE · 离线模式</p>
+      <h1>网络暂时不可用</h1>
+      <p>你当前处于离线状态，最新资讯、课表导入与小栖问答等需要联网的功能暂时无法使用。</p>
+      <p class="hint">如果只是网络抖动，可以稍后重试；已经访问过的公开页面，在缓存就绪时仍可离线打开。</p>
+      <div class="actions">
+        <a class="btn primary" href="/home">返回首页</a>
+        <button class="btn ghost" type="button" onclick="window.location.reload()">重新加载</button>
+      </div>
+      <p class="foot">数科云栖校园 · 个人整理的校园信息与工具站（非官方）</p>
+    </main>
+  </body>
+</html>

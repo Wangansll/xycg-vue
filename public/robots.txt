@@ -1,0 +1,14 @@
+# 数科云栖校园 · 个人整理的校园信息与工具站（非学校官方站点）
+# 公开页面允许抓取；接口、后台、个人中心与登录相关路径不参与抓取。
+User-agent: *
+Allow: /
+Disallow: /api
+Disallow: /admin
+Disallow: /me
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /gxmzdxxshxy_jsxsd
+Disallow: /offline.html
+
+Sitemap: https://xycg.online/sitemap.xml
