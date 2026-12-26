@@ -7,6 +7,10 @@ export interface AuthUser {
   username: string
   name: string
   role: AuthRole
+  /** 已绑定并验证的邮箱（后端 /api/auth/me 与登录响应返回；未绑定为空串）。 */
+  email?: string
+  /** 是否已绑定已验证邮箱；普通账号为 false 时会被强制带到 /bind-email。 */
+  emailVerified?: boolean
 }
 
 export interface LoginPayload {

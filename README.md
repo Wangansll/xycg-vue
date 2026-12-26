@@ -182,7 +182,7 @@ VITE_DEMO_ADMIN_USER=admin
 VITE_DEMO_ADMIN_PASSWORD=admin123
 ```
 
-开发 Mock 登录账号为 `admin / admin123`，仅用于本机演示。
+开发 Mock 登录账号为 `admin / admin123`（密码取自 `.env.development` 的 `VITE_DEMO_ADMIN_PASSWORD`），仅用于本机演示。Mock 账号只保存在内存里：不往 localStorage / sessionStorage 写任何账号或密码，刷新页面后注册的演示账号即失效（`admin` 仍可用）。
 
 生产构建必须使用真实接口：
 

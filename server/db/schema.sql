@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS user_contacts (
 CREATE TABLE IF NOT EXISTS auth_codes (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   target VARCHAR(190) NOT NULL,
-  purpose ENUM('register', 'reset') NOT NULL DEFAULT 'register',
+  purpose ENUM('register', 'reset', 'stepup', 'bind') NOT NULL DEFAULT 'register',
   code_hash CHAR(64) NOT NULL,
   expires_at DATETIME NOT NULL,
   attempts INT NOT NULL DEFAULT 0,

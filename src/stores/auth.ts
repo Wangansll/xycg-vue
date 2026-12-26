@@ -10,6 +10,37 @@ import type {
   RegisterPayload,
 } from '../api/types'
 
+/**
+ * “本机刚退出过登录”的标记（只存浏览器 localStorage，不是登录凭证）：
+ * 退出后第三方（支付宝 / QQ）在浏览器里的登录态仍然存在，直接点第三方登录会被静默放行再次登入。
+ * 登录页靠这个标记在点第三方登录前先弹确认，登录成功（密码 / 第三方 / 恢复会话）后清除。
+ */
+const SIGNED_OUT_KEY = 'xycg_signed_out_at'
+
+export function markSignedOut(): void {
+  try {
+    localStorage.setItem(SIGNED_OUT_KEY, String(Date.now()))
+  } catch {
+    /* 存储不可用时忽略 */
+  }
+}
+
+export function hasSignedOutMark(): boolean {
+  try {
+    return Boolean(localStorage.getItem(SIGNED_OUT_KEY))
+  } catch {
+    return false
+  }
+}
+
+export function clearSignedOutMark(): void {
+  try {
+    localStorage.removeItem(SIGNED_OUT_KEY)
+  } catch {
+    /* 存储不可用时忽略 */
+  }
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<AuthUser | null>(null)
   const loading = ref(false)
@@ -24,6 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
       const next = await authApi.me()
       if (!next?.id) throw new Error('会话响应无效')
       user.value = next
+      clearSignedOutMark()
       return true
     } catch {
       user.value = null
@@ -49,6 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (!next?.id) throw new Error('登录响应无效')
       user.value = next
       initialized.value = true
+      clearSignedOutMark()
       return next
     } finally {
       loading.value = false
@@ -63,6 +96,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (!next?.id) throw new Error('验证响应无效')
       user.value = next
       initialized.value = true
+      clearSignedOutMark()
       return next
     } finally {
       loading.value = false
@@ -76,6 +110,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (!next?.id) throw new Error('注册响应无效')
       user.value = next
       initialized.value = true
+      clearSignedOutMark()
       return next
     } finally {
       loading.value = false
@@ -99,6 +134,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null
       initialized.value = true
       loading.value = false
+      markSignedOut()
     }
   }
 

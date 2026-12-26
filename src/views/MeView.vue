@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { http } from '../api/client'
-import { useAuthStore } from '../stores/auth'
+import { markSignedOut, useAuthStore } from '../stores/auth'
 import { useSiteStore } from '../stores/site'
 import { useUserStore } from '../stores/user'
 import { useDetailStore } from '../stores/detail'
@@ -24,6 +24,7 @@ const ui = useUiStore()
 const guideProgress = useGuideProgressStore()
 const cloud = useCloudSyncStore()
 const router = useRouter()
+const route = useRoute()
 
 const name = ref(user.profile.name || '')
 const klass = ref(user.profile.klass || '')
@@ -151,13 +152,15 @@ onMounted(() => {
 async function logout(): Promise<void> {
   try {
     await auth.logout()
-    ui.showToast('已退出登录')
   } catch {
-    ui.showToast('已退出登录')
+    /* 即使请求失败，本地登录态也已清空 */
   }
+  ui.showToast('已退出登录')
+  // 跳到登录页：明确告知本站凭证已清、第三方登录态仍在，第三方登录前要先过确认。
+  void router.replace({ path: '/login', query: { logged_out: '1' } }).catch(() => {})
 }
 
-// ---------- 账号数据导出与自助注销 ----------
+// ---------- 账号数据导出与自助注销（敏感操作：必须先完成本人验证） ----------
 interface AccountExportPayload {
   ok: boolean
   exportedAt: string
@@ -165,6 +168,230 @@ interface AccountExportPayload {
   cloudData: unknown
   cloudRevision: number
   feedbackCount: number
+}
+
+type StepUpAction = 'export' | 'delete'
+type StepUpMethod = 'password' | 'email' | 'alipay'
+
+// 本人验证票据只放内存：服务端 5 分钟有效、用一次作废，不写 localStorage / sessionStorage。
+let stepupTicket = ''
+let stepupTicketUntil = 0
+
+const stepupOpen = ref(false)
+const stepupAction = ref<StepUpAction>('export')
+const stepupMethods = ref<{ password: boolean; email: string; alipay: boolean } | null>(null)
+const stepupMethodsLoading = ref(false)
+const stepupMethod = ref<StepUpMethod>('password')
+const stepupPassword = ref('')
+const stepupCode = ref('')
+const stepupCodeSent = ref(false)
+const stepupCooldown = ref(0)
+const stepupBusy = ref(false)
+const stepupError = ref('')
+
+function selectStepupMethod(method: StepUpMethod): void {
+  stepupMethod.value = method
+  stepupError.value = ''
+}
+// 支付宝授权跳回后的“确认页”状态：支付宝网页授权在已登录的浏览器里是静默放行的，
+// 不能让它一跳回来就自动导出，必须由用户看完说明后再亲手点一次确认。
+const alipayBackOpen = ref(false)
+const alipayBackAction = ref<StepUpAction>('export')
+let stepupCooldownTimer: number | undefined
+
+function clearStepupCooldown(): void {
+  if (stepupCooldownTimer !== undefined) {
+    window.clearInterval(stepupCooldownTimer)
+    stepupCooldownTimer = undefined
+  }
+  stepupCooldown.value = 0
+}
+
+function startStepupCooldown(seconds = 60): void {
+  clearStepupCooldown()
+  stepupCooldown.value = seconds
+  stepupCooldownTimer = window.setInterval(() => {
+    stepupCooldown.value -= 1
+    if (stepupCooldown.value <= 0) clearStepupCooldown()
+  }, 1000)
+}
+
+function validStepupTicket(): string {
+  if (stepupTicket && Date.now() < stepupTicketUntil) return stepupTicket
+  stepupTicket = ''
+  return ''
+}
+
+function resetStepupTicket(): void {
+  stepupTicket = ''
+  stepupTicketUntil = 0
+}
+
+/** 打开“验证本人身份”弹层；验证通过后会自动接着完成刚才被拦下的操作（导出 / 注销）。 */
+async function openStepUp(action: StepUpAction, presetError = ''): Promise<void> {
+  stepupAction.value = action
+  stepupOpen.value = true
+  stepupError.value = presetError
+  stepupPassword.value = ''
+  stepupCode.value = ''
+  stepupCodeSent.value = false
+  stepupMethods.value = null
+  stepupMethodsLoading.value = true
+  clearStepupCooldown()
+  try {
+    const { data } = await http.get<{ ok: boolean; password: boolean; email: string; alipay: boolean }>(
+      '/account/stepup/methods',
+    )
+    const methods = {
+      password: Boolean(data?.password),
+      email: typeof data?.email === 'string' ? data.email : '',
+      alipay: Boolean(data?.alipay),
+    }
+    stepupMethods.value = methods
+    if (methods.password) stepupMethod.value = 'password'
+    else if (methods.email) stepupMethod.value = 'email'
+    else if (methods.alipay) stepupMethod.value = 'alipay'
+  } catch (err) {
+    stepupError.value = errorMessage(err, '无法获取可用的验证方式，请稍后再试')
+  } finally {
+    stepupMethodsLoading.value = false
+  }
+}
+
+function closeStepUp(): void {
+  if (stepupBusy.value) return
+  stepupOpen.value = false
+  stepupError.value = ''
+  stepupPassword.value = ''
+  stepupCode.value = ''
+}
+
+/** 本人验证通过：记下票据（仅内存），并自动继续刚才被拦下的操作。 */
+async function onStepUpGranted(ticket: string, expiresIn: number): Promise<void> {
+  if (!ticket) {
+    stepupError.value = '验证响应异常，请重试'
+    return
+  }
+  // 服务端票据 5 分钟有效；这里留 15 秒余量，避免踩点过期。
+  const ttl = Math.max(30, (Number(expiresIn) || 300) - 15)
+  stepupTicket = ticket
+  stepupTicketUntil = Date.now() + ttl * 1000
+  const action = stepupAction.value
+  stepupOpen.value = false
+  stepupError.value = ''
+  stepupPassword.value = ''
+  stepupCode.value = ''
+  ui.showToast('本人验证通过')
+  if (action === 'export') {
+    await exportAccountData()
+  } else {
+    showDeleteAccount.value = true
+    deleteConfirm.value = ''
+    deleteError.value = ''
+  }
+}
+
+async function submitStepUpPassword(): Promise<void> {
+  if (stepupBusy.value) return
+  if (!stepupPassword.value) {
+    stepupError.value = '请输入当前登录密码'
+    return
+  }
+  stepupBusy.value = true
+  stepupError.value = ''
+  try {
+    const { data } = await http.post<{ ok: boolean; ticket: string; expiresIn: number }>(
+      '/account/stepup/password',
+      { password: stepupPassword.value },
+    )
+    await onStepUpGranted(String(data?.ticket || ''), Number(data?.expiresIn) || 300)
+  } catch (err) {
+    stepupError.value = errorMessage(err, '身份验证失败，请重试')
+  } finally {
+    stepupBusy.value = false
+  }
+}
+
+async function sendStepupCode(): Promise<void> {
+  if (stepupBusy.value || stepupCooldown.value > 0) return
+  stepupBusy.value = true
+  stepupError.value = ''
+  try {
+    await http.post('/account/stepup/email/send', {})
+    stepupCodeSent.value = true
+    startStepupCooldown(60)
+    ui.showToast('验证码已发送至绑定邮箱')
+  } catch (err) {
+    stepupError.value = errorMessage(err, '验证码发送失败，请稍后再试')
+  } finally {
+    stepupBusy.value = false
+  }
+}
+
+async function submitStepUpCode(): Promise<void> {
+  if (stepupBusy.value) return
+  const code = stepupCode.value.trim()
+  if (!/^\d{6}$/.test(code)) {
+    stepupError.value = '请输入 6 位邮箱验证码'
+    return
+  }
+  stepupBusy.value = true
+  stepupError.value = ''
+  try {
+    const { data } = await http.post<{ ok: boolean; ticket: string; expiresIn: number }>(
+      '/account/stepup/email/verify',
+      { code },
+    )
+    await onStepUpGranted(String(data?.ticket || ''), Number(data?.expiresIn) || 300)
+  } catch (err) {
+    stepupError.value = errorMessage(err, '验证码验证失败，请重试')
+  } finally {
+    stepupBusy.value = false
+  }
+}
+
+/** 支付宝重新授权：整页跳转，回调后带一次性票据回到 /me，但绝不自动执行，先停在确认页。 */
+function startAlipayStepUp(): void {
+  if (stepupBusy.value) return
+  stepupBusy.value = true
+  window.location.href = `/api/account/stepup/alipay/start?action=${stepupAction.value}`
+}
+
+/** 支付宝返回后用户在确认页亲手点了“确认导出 / 继续注销”才真正执行。 */
+function confirmAlipayBack(): void {
+  if (!validStepupTicket()) {
+    alipayBackOpen.value = false
+    ui.showToast('验证已过期，请重新验证')
+    return
+  }
+  alipayBackOpen.value = false
+  const action = alipayBackAction.value
+  stepupAction.value = action
+  if (action === 'export') {
+    void exportAccountData()
+  } else if (auth.user?.role === 'user') {
+    deleteConfirm.value = ''
+    deleteError.value = ''
+    showDeleteAccount.value = true
+  } else {
+    resetStepupTicket()
+    ui.showToast('当前账号不支持自助注销')
+  }
+}
+
+/** 取消支付宝返回后的确认：票据立即作废，什么都不执行。 */
+function cancelAlipayBack(): void {
+  alipayBackOpen.value = false
+  resetStepupTicket()
+  ui.showToast('已取消本次验证')
+}
+
+function stepupErrorText(code: string): string {
+  if (code === 'state') return '支付宝验证请求已过期，请重新发起验证。'
+  if (code === 'denied') return '你取消了支付宝授权验证。'
+  if (code === 'session') return '登录状态已变化，请重新验证或重新登录。'
+  if (code === 'identity') return '支付宝返回的账号与当前登录账号不一致，验证未通过。'
+  return '支付宝验证失败，请稍后再试。'
 }
 
 const exportBusy = ref(false)
@@ -177,7 +404,7 @@ function localDateStamp(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-/** 导出当前账号的云端数据（GET /api/account/export），下载为 JSON；不读取也不改动本机数据。 */
+/** 导出当前账号的云端数据（GET /api/account/export，必须带本人验证票据），下载为 JSON；不读取也不改动本机数据。 */
 async function exportAccountData(): Promise<void> {
   if (exportBusy.value) return
   if (!cloud.enabled) {
@@ -185,10 +412,18 @@ async function exportAccountData(): Promise<void> {
     ui.showToast(exportError.value)
     return
   }
+  const ticket = validStepupTicket()
+  if (!ticket) {
+    // 没验证过（或票据已过期）：先弹本人验证，验证通过后会自动接着导出。
+    await openStepUp('export')
+    return
+  }
   exportBusy.value = true
   exportError.value = ''
   try {
-    const { data } = await http.get<AccountExportPayload>('/account/export')
+    const { data } = await http.get<AccountExportPayload>('/account/export', {
+      headers: { 'x-stepup-ticket': ticket },
+    })
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -198,9 +433,17 @@ async function exportAccountData(): Promise<void> {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1500)
+    // 票据已在服务端一次性消耗，本地同步作废，避免下一个操作误以为“已验证”。
+    resetStepupTicket()
     ui.showToast('已导出账号数据')
   } catch (err) {
     const message = errorMessage(err, '账号数据导出失败，请稍后再试')
+    const status = (err as { status?: number }).status
+    if (status === 403) {
+      resetStepupTicket()
+      await openStepUp('export', message)
+      return
+    }
     exportError.value = message
     ui.showToast(message)
   } finally {
@@ -209,27 +452,31 @@ async function exportAccountData(): Promise<void> {
 }
 
 const showDeleteAccount = ref(false)
-const deletePwd = ref('')
 const deleteConfirm = ref('')
 const deleteError = ref('')
 const deleteBusy = ref(false)
 
-function toggleDeleteAccount(): void {
-  if (deleteBusy.value) return
-  showDeleteAccount.value = !showDeleteAccount.value
-  deleteError.value = ''
-  if (!showDeleteAccount.value) {
-    deletePwd.value = ''
-    deleteConfirm.value = ''
-  }
-}
-
 function cancelDeleteAccount(): void {
   if (deleteBusy.value) return
   showDeleteAccount.value = false
-  deletePwd.value = ''
   deleteConfirm.value = ''
   deleteError.value = ''
+}
+
+/** 点“注销账号”：已通过本人验证则展开 DELETE 确认框，否则先弹身份验证。 */
+async function startDeleteAccount(): Promise<void> {
+  if (deleteBusy.value) return
+  if (showDeleteAccount.value) {
+    cancelDeleteAccount()
+    return
+  }
+  deleteError.value = ''
+  if (!validStepupTicket()) {
+    await openStepUp('delete')
+    return
+  }
+  deleteConfirm.value = ''
+  showDeleteAccount.value = true
 }
 
 async function deleteAccount(): Promise<void> {
@@ -244,40 +491,50 @@ async function deleteAccount(): Promise<void> {
     deleteError.value = '管理员/编辑账号不支持自助注销，请联系管理员'
     return
   }
-  if (!deletePwd.value) {
-    deleteError.value = '请输入当前密码'
-    return
-  }
   if (deleteConfirm.value !== 'DELETE') {
     deleteError.value = '请输入 DELETE 以确认注销账号'
     return
   }
-  deleteBusy.value = true
-  try {
-    await http.post('/account/delete', { password: deletePwd.value, confirm: 'DELETE' })
-  } catch (err) {
-    const message = errorMessage(err, '账号注销失败，请稍后再试')
-    deleteError.value = message
-    ui.showToast(message)
-    deleteBusy.value = false
+  const ticket = validStepupTicket()
+  if (!ticket) {
+    showDeleteAccount.value = false
+    deleteConfirm.value = ''
+    await openStepUp('delete', '本次验证已过期，请重新验证')
     return
   }
+  deleteBusy.value = true
+  try {
+    await http.post('/account/delete', { confirm: 'DELETE', ticket })
+  } catch (err) {
+    const message = errorMessage(err, '账号注销失败，请稍后再试')
+    const status = (err as { status?: number }).status
+    deleteBusy.value = false
+    if (status === 403) {
+      // 票据过期 / 无效：收起确认框，重新走一遍本人验证
+      resetStepupTicket()
+      showDeleteAccount.value = false
+      deleteConfirm.value = ''
+      deleteError.value = ''
+      await openStepUp('delete', message)
+      return
+    }
+    deleteError.value = message
+    ui.showToast(message)
+    return
+  }
+  resetStepupTicket()
   // 注销成功：先暂停自动同步并作废在途请求，再清空本地数据与登录态，避免把空快照再次上传。
   try {
     cloud.pauseForLocalClear()
     user.clearAll()
     guideProgress.clearAll()
-    try {
-      removeScopedItem(GPA_STORAGE_KEY)
-    } catch {
-      /* 存储不可用时忽略 */
-    }
+    removeScopedItem(GPA_STORAGE_KEY)
     name.value = ''
     klass.value = ''
-    deletePwd.value = ''
     deleteConfirm.value = ''
     showDeleteAccount.value = false
     auth.clear()
+    markSignedOut()
     ui.showToast('账号已注销')
   } finally {
     deleteBusy.value = false
@@ -450,9 +707,44 @@ function onImportFile(event: Event): void {
   reader.readAsText(file)
 }
 
+onMounted(async () => {
+  // 支付宝重新授权验证回调：URL 上带一次性票据（或错误码），读完立刻从地址栏抹掉，避免刷新后重复使用。
+  const q = route.query
+  const ticketQ = typeof q.stepup_ticket === 'string' ? q.stepup_ticket : ''
+  const errQ = typeof q.stepup_error === 'string' ? q.stepup_error : ''
+  if (!ticketQ && !errQ) return
+  const actionQ: StepUpAction = q.stepup_action === 'delete' ? 'delete' : 'export'
+  const rest: Record<string, string> = {}
+  Object.keys(q).forEach((key) => {
+    if (
+      key === 'stepup_ticket' ||
+      key === 'stepup_action' ||
+      key === 'stepup_method' ||
+      key === 'stepup_error'
+    )
+      return
+    const value = q[key]
+    if (typeof value === 'string') rest[key] = value
+  })
+  void router.replace({ path: route.path, query: rest })
+  if (ticketQ) {
+    await auth.restore()
+    stepupTicket = ticketQ
+    // 票据服务端 5 分钟有效，这里按 4 分钟算，给页面加载留余量
+    stepupTicketUntil = Date.now() + 4 * 60 * 1000
+    stepupAction.value = actionQ
+    alipayBackAction.value = actionQ
+    // 不自动导出、也不自动展开注销确认：先让用户看到“支付宝是静默放行的”这条事实，再亲手确认。
+    alipayBackOpen.value = true
+  } else {
+    ui.showToast(stepupErrorText(errQ))
+  }
+})
+
 onBeforeUnmount(() => {
   if (clearTimer !== undefined) window.clearTimeout(clearTimer)
   disarmCloudDelete()
+  clearStepupCooldown()
 })
 </script>
 
@@ -617,7 +909,9 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="exportError" class="self-error">{{ exportError }}</p>
             <p class="self-hint tiny">
-              与“导出本机数据”的区别：本机数据在下方“个人资料”区域导出，只包含这台设备浏览器里的内容；此处导出的是云端账号数据，两者互不替代。
+              导出属于敏感操作：点击后需先完成本人验证（登录密码 / 绑定邮箱验证码 /
+              支付宝重新授权，任选其一），验证通过后 5
+              分钟内有效、用一次即作废。注意：支付宝重新授权在已登录支付宝的浏览器里会静默跳回、不会再次要求输密码或扫码（支付宝官方机制，无法强制弹窗），跳回后还必须在本页再点一次“确认导出”才会执行。与“导出本机数据”的区别：本机数据在下方“个人资料”区域导出，只包含这台设备浏览器里的内容；此处导出的是云端账号数据，两者互不替代。
             </p>
           </div>
 
@@ -635,27 +929,15 @@ onBeforeUnmount(() => {
                   :class="{ danger: showDeleteAccount }"
                   type="button"
                   :disabled="deleteBusy || !cloud.enabled"
-                  @click="toggleDeleteAccount"
+                  @click="startDeleteAccount"
                 >
                   {{ showDeleteAccount ? '收起注销确认' : '注销账号' }}
                 </button>
               </div>
               <div v-if="showDeleteAccount" class="pwd-box delete-box">
                 <p class="self-warning">
-                  此操作不可恢复。请输入当前密码，并输入 <strong>DELETE</strong> 后点击“确认注销账号”。
+                  已通过本人验证。此操作不可恢复，请输入 <strong>DELETE</strong> 后点击“确认注销账号”。
                 </p>
-                <div class="field">
-                  <label for="account-delete-password">当前密码</label>
-                  <input
-                    id="account-delete-password"
-                    v-model="deletePwd"
-                    class="inp"
-                    type="password"
-                    autocomplete="current-password"
-                    placeholder="请输入当前密码"
-                    :disabled="deleteBusy"
-                  />
-                </div>
                 <div class="field">
                   <label for="account-delete-confirm">确认输入 DELETE</label>
                   <input
@@ -674,7 +956,7 @@ onBeforeUnmount(() => {
                   <button
                     class="btn danger"
                     type="button"
-                    :disabled="deleteBusy || !cloud.enabled || !deletePwd || deleteConfirm !== 'DELETE'"
+                    :disabled="deleteBusy || !cloud.enabled || deleteConfirm !== 'DELETE'"
                     @click="deleteAccount"
                   >
                     {{ deleteBusy ? '注销中…' : '确认注销账号' }}
@@ -696,6 +978,216 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+
+      <!-- 敏感操作（导出账号数据 / 注销账号）前的本人验证弹层 -->
+      <Teleport to="body">
+        <div
+          v-if="stepupOpen"
+          class="stepup-mask"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="stepup-title"
+        >
+          <div class="stepup-modal">
+            <div class="stepup-head">
+              <h3 id="stepup-title">验证本人身份</h3>
+              <button
+                class="stepup-close"
+                type="button"
+                aria-label="关闭"
+                :disabled="stepupBusy"
+                @click="closeStepUp"
+              >
+                ×
+              </button>
+            </div>
+            <p class="stepup-lead">
+              为保护账号安全，{{
+                stepupAction === 'delete' ? '注销账号' : '导出账号数据'
+              }}前需要先确认是你本人在操作。
+            </p>
+            <p v-if="stepupMethodsLoading" class="stepup-hint">正在获取可用的验证方式…</p>
+            <template v-else-if="stepupMethods">
+              <div
+                v-if="stepupMethods.password || stepupMethods.email || stepupMethods.alipay"
+                class="stepup-tabs"
+                role="tablist"
+              >
+                <button
+                  v-if="stepupMethods.password"
+                  type="button"
+                  role="tab"
+                  class="stepup-tab"
+                  :class="{ active: stepupMethod === 'password' }"
+                  :aria-selected="stepupMethod === 'password'"
+                  :disabled="stepupBusy"
+                  @click="selectStepupMethod('password')"
+                >
+                  登录密码
+                </button>
+                <button
+                  v-if="stepupMethods.email"
+                  type="button"
+                  role="tab"
+                  class="stepup-tab"
+                  :class="{ active: stepupMethod === 'email' }"
+                  :aria-selected="stepupMethod === 'email'"
+                  :disabled="stepupBusy"
+                  @click="selectStepupMethod('email')"
+                >
+                  邮箱验证码
+                </button>
+                <button
+                  v-if="stepupMethods.alipay"
+                  type="button"
+                  role="tab"
+                  class="stepup-tab"
+                  :class="{ active: stepupMethod === 'alipay' }"
+                  :aria-selected="stepupMethod === 'alipay'"
+                  :disabled="stepupBusy"
+                  @click="selectStepupMethod('alipay')"
+                >
+                  支付宝验证
+                </button>
+              </div>
+
+              <template v-if="stepupMethod === 'password' && stepupMethods.password">
+                <div class="field">
+                  <label for="stepup-password">当前登录密码</label>
+                  <input
+                    id="stepup-password"
+                    v-model="stepupPassword"
+                    class="inp stepup-input"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="请输入当前登录密码"
+                    :disabled="stepupBusy"
+                    @keyup.enter="submitStepUpPassword"
+                  />
+                </div>
+                <div class="stepup-actions">
+                  <button
+                    class="btn stepup-submit"
+                    type="button"
+                    :disabled="stepupBusy || !stepupPassword"
+                    @click="submitStepUpPassword"
+                  >
+                    {{ stepupBusy ? '验证中…' : '验证并继续' }}
+                  </button>
+                  <button class="btn ghost" type="button" :disabled="stepupBusy" @click="closeStepUp">
+                    取消
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="stepupMethod === 'email' && stepupMethods.email">
+                <p class="stepup-hint">验证码会发送到绑定邮箱 {{ stepupMethods.email }}。</p>
+                <div class="stepup-code-row">
+                  <input
+                    id="stepup-code"
+                    v-model="stepupCode"
+                    class="inp stepup-input"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="6"
+                    autocomplete="one-time-code"
+                    placeholder="请输入 6 位验证码"
+                    :disabled="stepupBusy"
+                    @keyup.enter="submitStepUpCode"
+                  />
+                  <button
+                    class="btn ghost stepup-send"
+                    type="button"
+                    :disabled="stepupBusy || stepupCooldown > 0"
+                    @click="sendStepupCode"
+                  >
+                    {{
+                      stepupCooldown > 0
+                        ? `${stepupCooldown}s 后重发`
+                        : stepupCodeSent
+                          ? '重新发送'
+                          : '发送验证码'
+                    }}
+                  </button>
+                </div>
+                <div class="stepup-actions">
+                  <button
+                    class="btn stepup-submit"
+                    type="button"
+                    :disabled="stepupBusy || stepupCode.trim().length !== 6"
+                    @click="submitStepUpCode"
+                  >
+                    {{ stepupBusy ? '验证中…' : '验证并继续' }}
+                  </button>
+                  <button class="btn ghost" type="button" :disabled="stepupBusy" @click="closeStepUp">
+                    取消
+                  </button>
+                </div>
+              </template>
+
+              <template v-else-if="stepupMethod === 'alipay' && stepupMethods.alipay">
+                <p class="stepup-hint">
+                  将跳转到支付宝。注意：这台浏览器已经登录支付宝时，支付宝会直接静默放行跳回，不会让你再输密码、扫码或点同意（支付宝网页授权无法强制二次确认）。跳回本站后还需要你亲手再点一次确认，才会{{
+                    stepupAction === 'delete' ? '进入注销确认' : '导出账号数据'
+                  }}。
+                </p>
+                <div class="stepup-actions">
+                  <button
+                    class="btn stepup-submit"
+                    type="button"
+                    :disabled="stepupBusy"
+                    @click="startAlipayStepUp"
+                  >
+                    {{ stepupBusy ? '跳转中…' : '去支付宝验证' }}
+                  </button>
+                  <button class="btn ghost" type="button" :disabled="stepupBusy" @click="closeStepUp">
+                    取消
+                  </button>
+                </div>
+              </template>
+
+              <p v-else class="stepup-hint stepup-error">
+                当前账号没有可用的验证方式（未设置登录密码、未绑定邮箱、未绑定支付宝），暂时无法执行该操作。
+              </p>
+            </template>
+            <p v-if="stepupError" class="stepup-error">{{ stepupError }}</p>
+          </div>
+        </div>
+
+        <!-- 支付宝授权跳回后的确认页：不自动导出、不自动进入注销，必须用户亲手确认 -->
+        <div
+          v-if="alipayBackOpen"
+          class="stepup-mask"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="alipay-back-title"
+        >
+          <div class="stepup-modal">
+            <div class="stepup-head">
+              <h3 id="alipay-back-title">支付宝已静默返回</h3>
+              <button class="stepup-close" type="button" aria-label="关闭" @click="cancelAlipayBack">
+                ×
+              </button>
+            </div>
+            <p class="stepup-lead">
+              刚才跳到支付宝又立刻跳了回来，全程没有让你输密码、扫码或点同意——因为这台浏览器已经登录着支付宝，支付宝对已授权的应用会直接静默放行。这是支付宝网页授权的固定行为，站点没有任何参数能强制它二次确认。
+            </p>
+            <p class="stepup-hint">
+              所以这一跳只能核对“浏览器里的支付宝账号”和当前账号
+              {{ auth.user ? '@' + auth.user.username : '' }}
+              绑定的那个是否一致，不能证明此刻操作的是你本人。要继续{{
+                alipayBackAction === 'delete' ? '注销账号' : '导出账号数据'
+              }}，请在这里亲手点一次确认；不确认则票据作废。想要真正的当次验证，请改用登录密码或绑定邮箱验证码。
+            </p>
+            <div class="stepup-actions">
+              <button class="btn stepup-submit" type="button" @click="confirmAlipayBack">
+                {{ alipayBackAction === 'delete' ? '继续注销' : '确认导出' }}
+              </button>
+              <button class="btn ghost" type="button" @click="cancelAlipayBack">取消本次验证</button>
+            </div>
+          </div>
+        </div>
+      </Teleport>
 
       <div class="panel">
         <div class="panel-h">
@@ -1054,6 +1546,141 @@ onBeforeUnmount(() => {
 }
 
 .account-self .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---------- 本人验证弹层（导出 / 注销前的 step-up） ---------- */
+.stepup-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 25, 45, 0.48);
+}
+
+.stepup-modal {
+  width: min(420px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 20px 22px 22px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(15, 25, 45, 0.28);
+}
+
+.stepup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stepup-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #1c2b3a;
+}
+
+.stepup-close {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  padding: 2px 8px;
+  color: #7d8a99;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.stepup-close:hover {
+  background: #f1f4f8;
+  color: #1c2b3a;
+}
+
+.stepup-lead {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--sub);
+}
+
+.stepup-hint {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--sub);
+}
+
+.stepup-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.stepup-tab {
+  border: 1px solid #d7dde6;
+  background: #fff;
+  color: #42536a;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.stepup-tab.active {
+  border-color: var(--blue);
+  background: #eef4ff;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.stepup-modal .field {
+  margin-top: 12px;
+}
+
+.stepup-input {
+  width: 100%;
+}
+
+.stepup-code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.stepup-code-row .stepup-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stepup-send {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.stepup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.stepup-error {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #b43c28;
+}
+
+.stepup-modal .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }

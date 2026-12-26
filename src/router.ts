@@ -17,6 +17,7 @@ const ServiceView = () => import('./views/ServiceView.vue')
 const WebEmbedView = () => import('./views/WebEmbedView.vue')
 const MeView = () => import('./views/MeView.vue')
 const AuthView = () => import('./views/AuthView.vue')
+const BindEmailView = () => import('./views/BindEmailView.vue')
 const LegalView = () => import('./views/LegalView.vue')
 const FeedbackView = () => import('./views/FeedbackView.vue')
 const NotificationsView = () => import('./views/NotificationsView.vue')
@@ -106,6 +107,11 @@ const routes: RouteRecordRaw[] = [
         path: 'forgot-password',
         component: AuthView,
         meta: { title: '找回密码 · 数科云栖校园', nav: 'me' },
+      },
+      {
+        path: 'bind-email',
+        component: BindEmailView,
+        meta: { title: '绑定邮箱 · 数科云栖校园', nav: 'me' },
       },
       {
         path: 'privacy',
@@ -319,6 +325,37 @@ router.beforeEach(async (to) => {
           ? to.query.redirect
           : '/admin/dashboard'
       return redirect
+    }
+  }
+
+  // 强制绑定邮箱：普通账号未绑定已验证邮箱时，除 /bind-email 外的所有前台页面一律先跳到绑定页；
+  // 已绑定账号访问 /bind-email 则送回正常页面。后台（/admin*）与管理员/编辑账号不受影响。
+  if (!to.path.startsWith('/admin')) {
+    const authenticated = await auth.restore()
+    const needsBind =
+      authenticated && Boolean(auth.user) && auth.user!.role === 'user' && auth.user!.emailVerified === false
+    const redirectQuery =
+      typeof to.query.redirect === 'string' &&
+      to.query.redirect.startsWith('/') &&
+      !to.query.redirect.startsWith('/bind-email') &&
+      !to.query.redirect.startsWith('/login')
+        ? to.query.redirect
+        : ''
+    if (to.path === '/bind-email') {
+      if (!authenticated) {
+        return { path: '/login', query: { redirect: '/bind-email' } }
+      }
+      if (!needsBind) {
+        return redirectQuery && redirectQuery !== '/bind-email' ? redirectQuery : '/me'
+      }
+      return true
+    }
+    if (needsBind) {
+      const target = to.fullPath && to.fullPath !== '/' && to.fullPath !== '/bind-email' ? to.fullPath : ''
+      return {
+        path: '/bind-email',
+        query: target && !target.startsWith('/login') ? { redirect: target } : undefined,
+      }
     }
   }
 

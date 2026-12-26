@@ -255,6 +255,20 @@ async function migrateAccountScope(client) {
   }
 }
 
+/** 敏感操作二次验证 / 强制绑定邮箱：auth_codes.purpose 枚举增加 stepup、bind（老库平滑升级）。 */
+async function migrateStepUpCodes(client) {
+  const [cols] = await client.query("SHOW COLUMNS FROM auth_codes LIKE 'purpose'")
+  const type = cols && cols[0] ? String(cols[0].Type || cols[0].type || '') : ''
+  const hasStepup = /['"]stepup['"]/.test(type)
+  const hasBind = /['"]bind['"]/.test(type)
+  if (type && (!hasStepup || !hasBind)) {
+    await client.query(
+      "ALTER TABLE auth_codes MODIFY COLUMN purpose ENUM('register', 'reset', 'stepup', 'bind') NOT NULL DEFAULT 'register'",
+    )
+    console.log('[mysql] auth_codes.purpose 已支持 stepup / bind（二次验证与绑定邮箱）')
+  }
+}
+
 /** 第五轮：反馈回复字段、评论所属用户字段（老库平滑升级）。 */
 async function migrateWave5(client) {
   const [feedbackCols] = await client.query('SHOW COLUMNS FROM feedback')
@@ -329,6 +343,7 @@ async function init() {
   await pool.query(schema)
   await migrateUserRoles(pool)
   await migrateAccountScope(pool)
+  await migrateStepUpCodes(pool)
   await migrateWave5(pool)
   await seedSnapshot(pool)
   await seedAdmin(pool)

@@ -5,7 +5,7 @@ import { authApi } from '../api/auth'
 import { isTwoFactorChallenge } from '../api/types'
 import type { AuthProviders, AuthRole } from '../api/types'
 import { errorMessage } from '../lib/errors'
-import { useAuthStore } from '../stores/auth'
+import { hasSignedOutMark, useAuthStore } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +46,41 @@ const USERNAME_RE = /^[A-Za-z0-9_\u4e00-\u9fa5]{3,24}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const verifying2fa = computed(() => isLogin.value && Boolean(challengeId.value))
+
+// 退出登录后的第三方登录保护：本站的会话 / Cookie 退出即清，但支付宝、QQ 自己在浏览器里的
+// 登录状态属于对方域名，本站无权清除，一点第三方登录就会被静默放行免密登入。
+// 所以退出后点第三方登录必须先说明事实并让用户亲手确认。
+type OAuthProvider = 'qq' | 'alipay'
+const oauthGuard = ref<'' | OAuthProvider>('')
+const oauthProviderName = computed(() => (oauthGuard.value === 'qq' ? 'QQ' : '支付宝'))
+const loggedOutNotice = computed(() => isLogin.value && route.query.logged_out === '1')
+
+function oauthStartHref(provider: OAuthProvider): string {
+  return `/api/auth/oauth/${provider}/start`
+}
+
+function onOAuthClick(provider: OAuthProvider): void {
+  if (!hasSignedOutMark()) {
+    window.location.href = oauthStartHref(provider)
+    return
+  }
+  oauthGuard.value = provider
+}
+
+function continueOAuth(): void {
+  const provider = oauthGuard.value
+  oauthGuard.value = ''
+  if (provider) window.location.href = oauthStartHref(provider)
+}
+
+function cancelOAuthGuard(): void {
+  oauthGuard.value = ''
+}
+
+function goThirdPartyLogout(): void {
+  const url = oauthGuard.value === 'qq' ? 'https://i.qq.com/' : 'https://www.alipay.com/'
+  window.open(url, '_blank', 'noopener')
+}
 
 const notice = computed(() => {
   if (route.query.reset === '1') return '密码已重置，请使用新密码登录。'
@@ -315,6 +350,13 @@ onMounted(async () => {
         </div>
 
         <p v-if="notice" class="auth-notice" role="status">{{ notice }}</p>
+        <div v-if="loggedOutNotice" class="auth-notice auth-logged-out" role="status">
+          <strong>已退出登录。</strong>本站的服务端会话和 Cookie
+          已经清除，其它设备上的会话也一并作废。但这台浏览器里支付宝 / QQ
+          自己的登录状态属于对方域名，本站清不掉——退出后直接点第三方登录，会被对方静默放行、免密登回原账号（支付宝网页授权没有强制重新输密码的参数）。要彻底退出，请先到
+          <a href="https://www.alipay.com/" target="_blank" rel="noopener">alipay.com</a>
+          退出支付宝账号；想在本站重新登录，建议直接用上面的账号密码。
+        </div>
         <h2>
           {{ isReset ? '找回密码' : isRegister ? '注册新账号' : verifying2fa ? '两步验证' : '登录账号' }}
         </h2>
@@ -575,14 +617,22 @@ onMounted(async () => {
         >
           <div class="auth-oauth-divider"><span>或使用第三方账号登录</span></div>
           <div class="auth-oauth-buttons">
-            <a v-if="providers.oauth.qq" class="auth-oauth-btn qq" href="/api/auth/oauth/qq/start">QQ 登录</a>
-            <a
+            <button
+              v-if="providers.oauth.qq"
+              type="button"
+              class="auth-oauth-btn qq"
+              @click="onOAuthClick('qq')"
+            >
+              QQ 登录
+            </button>
+            <button
               v-if="providers.oauth.alipay"
+              type="button"
               class="auth-oauth-btn alipay"
-              href="/api/auth/oauth/alipay/start"
+              @click="onOAuthClick('alipay')"
             >
               支付宝登录
-            </a>
+            </button>
           </div>
         </div>
         <p v-else-if="!isReset && !verifying2fa && restored && !providers.email" class="auth-oauth-hint">
@@ -590,6 +640,39 @@ onMounted(async () => {
         </p>
       </section>
     </div>
+
+    <!-- 退出后的第三方登录确认：不解释清楚、不让用户亲手确认，就不放行 -->
+    <Teleport to="body">
+      <div
+        v-if="oauthGuard"
+        class="oauth-guard-mask"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="oauth-guard-title"
+      >
+        <div class="oauth-guard-modal">
+          <h3 id="oauth-guard-title">退出后点第三方登录仍会免密登入</h3>
+          <p>
+            你刚在本机退出过登录。本站的会话与 Cookie 已经清除，但这台浏览器里
+            {{ oauthProviderName }} 还处于登录状态（属于对方域名，本站无权清除）——{{ oauthProviderName }}
+            授权页检测到它就会直接静默放行，一点就免密登回原账号，不会让你输密码或扫码。
+          </p>
+          <p>
+            要真的重新验证身份：先到 {{ oauthProviderName }}
+            官网退出登录（或清除浏览器里该站点的 Cookie）再回来点第三方登录；或者直接在本站用账号密码登录。
+          </p>
+          <div class="oauth-guard-actions">
+            <button type="button" class="btn ghost" @click="goThirdPartyLogout">
+              {{ oauthGuard === 'qq' ? '去退出 QQ 登录' : '去退出支付宝登录' }}
+            </button>
+            <button type="button" class="btn ghost" @click="cancelOAuthGuard">取消</button>
+            <button type="button" class="btn" @click="continueOAuth">
+              仍然继续{{ oauthProviderName }}登录
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </main>
 </template>
 
@@ -849,6 +932,59 @@ onMounted(async () => {
   line-height: 1.6;
 }
 
+.auth-logged-out {
+  margin-top: 12px;
+  border-color: rgba(178, 120, 36, 0.32);
+  background: rgba(255, 247, 230, 0.92);
+  color: #7a4a12;
+}
+
+.auth-logged-out a {
+  color: #1677ff;
+  text-decoration: underline;
+}
+
+.oauth-guard-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.oauth-guard-modal {
+  width: min(480px, 100%);
+  padding: 22px 22px 18px;
+  border-radius: 14px;
+  background: #fffefb;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.oauth-guard-modal h3 {
+  margin: 0 0 10px;
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.oauth-guard-modal p {
+  margin: 0 0 10px;
+}
+
+.oauth-guard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 .auth-verify {
   display: grid;
   gap: 10px;
@@ -948,12 +1084,14 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
   height: 36px;
+  padding: 0 6px;
   border: 1px solid #d8cdbb;
   border-radius: 8px;
   background: #fffefb;
   color: var(--ink-2);
   font-size: 12px;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .auth-oauth-btn:hover {

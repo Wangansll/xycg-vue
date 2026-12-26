@@ -8,6 +8,7 @@ const verifySend = require('./verify-send.cjs')
 const oauth = require('./oauth-providers.cjs')
 const auditLog = require('./audit-log.cjs')
 const twoFactor = require('./admin-2fa.cjs')
+const stepup = require('./stepup.cjs')
 
 const COOKIE = 'xy_admin_sid'
 const IDLE_MINUTES = Number(process.env.SESSION_IDLE_MINUTES) > 0 ? Number(process.env.SESSION_IDLE_MINUTES) : 30
@@ -91,16 +92,29 @@ function cookieHeader(token, maxAge, req) {
 
 function publicUser(row) {
   const role = row.role === 'admin' ? 'admin' : row.role === 'user' ? 'user' : 'editor'
-  return {
+  const user = {
     id: String(row.id),
     username: String(row.username),
     name: String(row.name),
     role,
   }
+  // 仅当查询结果带上了联系方式列时返回邮箱状态；未带列（如部分旧调用）不伪造字段。
+  if (Object.prototype.hasOwnProperty.call(row, 'email_verified') || Object.prototype.hasOwnProperty.call(row, 'email')) {
+    const email = row.email ? normalizeEmail(row.email) : ''
+    user.email = email
+    user.emailVerified = Boolean(email) && Number(row.email_verified) === 1
+  }
+  return user
 }
 
 function hashToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex')
+}
+
+/** 当前请求 Cookie 对应会话的 id（sha256(token)），用于把二次验证票据绑定到具体会话；无 Cookie 返回空串。 */
+function sessionHashOf(req) {
+  const token = parseCookies(req)[COOKIE]
+  return token ? hashToken(token) : ''
 }
 
 function dbTimeMs(value) {
@@ -133,8 +147,10 @@ async function currentSession(req) {
   if (!token) return null
   const tokenHash = hashToken(token)
   const rows = await db.query(
-    `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, u.id, u.username, u.name, u.role, u.status
+    `SELECT s.id AS session_id, s.expires_at, s.last_seen_at, u.id, u.username, u.name, u.role, u.status,
+            c.email, c.email_verified
        FROM sessions s JOIN users u ON u.id = s.user_id
+       LEFT JOIN user_contacts c ON c.user_id = u.id
       WHERE s.id = ? LIMIT 1`,
     [tokenHash],
   )
@@ -294,7 +310,7 @@ async function handleLogin(req, res) {
   }
   try {
     const rows = await db.query(
-      `SELECT u.id, u.username, u.password_hash, u.name, u.role, u.status
+      `SELECT u.id, u.username, u.password_hash, u.name, u.role, u.status, c.email, c.email_verified
          FROM users u LEFT JOIN user_contacts c ON c.user_id = u.id
         WHERE u.username = ? OR c.email = ? LIMIT 1`,
       [username, normalizeEmail(username)],
@@ -676,6 +692,8 @@ async function handleRegister(req, res) {
       username,
       name,
       role: 'user',
+      email: email || null,
+      email_verified: email ? 1 : 0,
     }
     await db.execute(
       `INSERT INTO users (id, username, password_hash, name, role, status, created_at, updated_at)
@@ -1028,7 +1046,11 @@ async function handleLogout(req, res) {
       actor = null
     }
     try {
-      const result = await db.execute('DELETE FROM sessions WHERE id = ?', [tokenHash])
+      // 退出登录就把这个账号的会话全部删掉（当前会话 + 其它设备/浏览器残留的会话），
+      // 不留下任何还能用的登录凭证。
+      const result = actor
+        ? await db.execute('DELETE FROM sessions WHERE user_id = ?', [String(actor.id)])
+        : await db.execute('DELETE FROM sessions WHERE id = ?', [tokenHash])
       deleted = Boolean(result && Number(result.affectedRows) > 0)
     } catch (error) {
       console.error('[auth] logout', error && error.message)
@@ -1041,7 +1063,7 @@ async function handleLogout(req, res) {
       action: 'auth.logout',
       targetType: 'user',
       targetId: String(actor.id),
-      detail: '退出登录',
+      detail: '退出登录（清除该账号全部会话）',
     })
   }
   sendJson(
@@ -1068,6 +1090,81 @@ function redirectTo(res, location, extra) {
 }
 
 const oauthStates = new Map()
+
+/** 生成并在内存登记一个 OAuth state（10 分钟有效）；extra 可携带二次验证（stepup）等附加信息。 */
+function createOAuthState(provider, extra) {
+  const now = Date.now()
+  for (const [key, value] of oauthStates) {
+    if (value.expires < now) oauthStates.delete(key)
+  }
+  const state = crypto.randomBytes(16).toString('hex')
+  oauthStates.set(state, { ...(extra || {}), provider, expires: now + 10 * 60 * 1000 })
+  return state
+}
+
+/** 拼出第三方授权跳转地址（redirect_uri 固定回本站的 /api/auth/oauth/:provider/callback）。 */
+function oauthStartUrl(req, provider, state) {
+  const redirectUri = oauthBaseUrl(req) + '/api/auth/oauth/' + provider + '/callback'
+  return oauth.startUrl(provider, redirectUri, state)
+}
+
+/**
+ * 二次验证（敏感操作）的第三方回调：必须「同一登录会话 + 同一用户 + 同一个第三方 open_id」才算验证通过。
+ * 通过后签发一次性票据并跳回 /me，由前端接着完成导出 / 注销；失败则带 stepup_error 回 /me。
+ */
+async function finishStepUpOAuth(req, res, provider, info, pending, base) {
+  const fail = (code) => redirectTo(res, base + '/me?stepup_error=' + encodeURIComponent(code))
+  try {
+    const session = await currentSession(req)
+    if (!session) {
+      redirectTo(res, base + '/login')
+      return
+    }
+    const userId = String(session.user.id)
+    if (String(pending.userId) !== userId || String(pending.sessionHash) !== session.tokenHash) {
+      fail('session')
+      return
+    }
+    const rows = await db.query(
+      'SELECT id FROM oauth_identities WHERE provider = ? AND open_id = ? AND user_id = ? LIMIT 1',
+      [provider, info.openId, userId],
+    )
+    if (!rows[0]) {
+      await audit(req, {
+        actorUserId: userId,
+        actorUsername: String(session.user.username || ''),
+        action: 'account.stepup.failed',
+        targetType: 'user',
+        targetId: userId,
+        detail: '敏感操作二次验证失败：' + provider + ' 授权账号与当前登录账号不一致',
+      })
+      fail('identity')
+      return
+    }
+    const { ticket } = stepup.issue({ userId, sessionHash: session.tokenHash })
+    await audit(req, {
+      actorUserId: userId,
+      actorUsername: String(session.user.username || ''),
+      action: 'account.stepup.success',
+      targetType: 'user',
+      targetId: userId,
+      detail: '通过 ' + provider + ' 重新授权完成本人验证',
+    })
+    redirectTo(
+      res,
+      base +
+        '/me?stepup_ticket=' +
+        encodeURIComponent(ticket) +
+        '&stepup_action=' +
+        encodeURIComponent(String(pending.action || 'export')) +
+        '&stepup_method=' +
+        encodeURIComponent(provider),
+    )
+  } catch (error) {
+    console.error('[oauth] stepup', provider, error && error.message)
+    fail('failed')
+  }
+}
 
 async function findOrCreateOAuthUser(provider, info) {
   const existing = await db.query(
@@ -1132,15 +1229,10 @@ async function handleOAuth(req, res, pathname) {
     return
   }
   const now = Date.now()
-  for (const [key, value] of oauthStates) {
-    if (value.expires < now) oauthStates.delete(key)
-  }
   if (action === 'start') {
-    const state = crypto.randomBytes(16).toString('hex')
-    oauthStates.set(state, { provider, expires: now + 10 * 60 * 1000 })
-    const redirectUri = base + '/api/auth/oauth/' + provider + '/callback'
+    const state = createOAuthState(provider)
     try {
-      redirectTo(res, oauth.startUrl(provider, redirectUri, state))
+      redirectTo(res, oauthStartUrl(req, provider, state))
     } catch (error) {
       console.error('[oauth] start', provider, error && error.message)
       redirectTo(res, base + '/login?oauth_error=not_configured')
@@ -1164,6 +1256,11 @@ async function handleOAuth(req, res, pathname) {
   try {
     const redirectUri = base + '/api/auth/oauth/' + provider + '/callback'
     const info = await oauth.exchangeCode(provider, code, redirectUri)
+    if (saved.stepup) {
+      // 敏感操作二次验证：只核验身份并签发一次性票据，不新建会话、不新建账号。
+      await finishStepUpOAuth(req, res, provider, info, saved.stepup, base)
+      return
+    }
     const userRow = await findOrCreateOAuthUser(provider, info)
     if (!userRow) {
       redirectTo(res, base + '/login?oauth_error=disabled')
@@ -1312,6 +1409,11 @@ module.exports = {
   createSession,
   requireUser,
   sameOrigin,
+  sessionHashOf,
+  createOAuthState,
+  oauthStartUrl,
+  hashEmailCode: hashCode,
+  consumeEmailCode: consumeCode,
   COOKIE,
   sendJson,
   readJson,

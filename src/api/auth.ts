@@ -19,9 +19,11 @@ import type {
 } from './types'
 
 const MOCK_SESSION_KEY = 'xycg_auth_mock_v1'
-const MOCK_USERS_KEY = 'xycg_auth_mock_users_v1'
-const MOCK_ADMIN_PASSWORD_KEY = 'xycg_auth_mock_admin_password_v1'
 const wait = (ms = 120) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 开发 Mock 的演示账号只保存在内存里（刷新页面即失效）：不把任何账号或密码写进 localStorage / sessionStorage。
+let mockUsers: Array<AuthUser & { password: string }> = []
+let mockAdminPassword = ''
 
 function mockStorage(): Storage | null {
   return typeof window === 'undefined' ? null : window.sessionStorage
@@ -33,23 +35,13 @@ function demoAdmin(): AuthUser & { password: string } {
     username: import.meta.env.VITE_DEMO_ADMIN_USER || 'admin',
     name: '演示管理员',
     role: 'admin',
-    password:
-      mockStorage()?.getItem(MOCK_ADMIN_PASSWORD_KEY) ||
-      import.meta.env.VITE_DEMO_ADMIN_PASSWORD ||
-      'admin123',
+    // 只在内存或开发环境变量里取演示密码，代码里不写死默认密码。
+    password: mockAdminPassword || import.meta.env.VITE_DEMO_ADMIN_PASSWORD || '',
   }
 }
 
 function mockAccounts(): Array<AuthUser & { password: string }> {
-  const admin = demoAdmin()
-  let saved: Array<AuthUser & { password: string }> = []
-  try {
-    const raw = mockStorage()?.getItem(MOCK_USERS_KEY)
-    if (raw) saved = JSON.parse(raw)
-  } catch {
-    saved = []
-  }
-  return [admin, ...(Array.isArray(saved) ? saved : [])]
+  return [demoAdmin(), ...mockUsers]
 }
 
 function mockPublic(account: AuthUser): AuthUser {
@@ -58,7 +50,7 @@ function mockPublic(account: AuthUser): AuthUser {
 
 function mockLogin(payload: LoginPayload): AuthUser {
   const account = mockAccounts().find((item) => item.username === payload.username.trim())
-  if (!account || account.password !== payload.password) {
+  if (!account || !account.password || account.password !== payload.password) {
     throw new Error('用户名或密码错误')
   }
   mockStorage()?.setItem(MOCK_SESSION_KEY, account.username)
@@ -89,10 +81,8 @@ function mockRegister(payload: RegisterPayload): AuthUser {
     role: 'user' as const,
     password: payload.password,
   }
-  mockStorage()?.setItem(
-    MOCK_USERS_KEY,
-    JSON.stringify([...accounts.filter((item) => item.role === 'user'), account]),
-  )
+  // 仅存内存：不落 sessionStorage / localStorage，刷新页面后需要重新注册（演示用途足够）。
+  mockUsers = [...mockUsers, account]
   mockStorage()?.setItem(MOCK_SESSION_KEY, username)
   return mockPublic(account)
 }
@@ -115,13 +105,12 @@ function mockChangePassword(payload: ChangePasswordPayload): void {
   if (problem) throw new Error(problem)
   if (payload.currentPassword === payload.newPassword) throw new Error('新密码不能与当前密码相同')
   if (account.id === 'demo-admin') {
-    mockStorage()?.setItem(MOCK_ADMIN_PASSWORD_KEY, payload.newPassword)
+    mockAdminPassword = payload.newPassword
     return
   }
-  const next = mockAccounts()
-    .filter((item) => item.role === 'user')
-    .map((item) => (item.id === account.id ? { ...item, password: payload.newPassword } : item))
-  mockStorage()?.setItem(MOCK_USERS_KEY, JSON.stringify(next))
+  mockUsers = mockUsers.map((item) =>
+    item.id === account.id ? { ...item, password: payload.newPassword } : item,
+  )
 }
 
 function mockAdminUsers(): AdminUserItem[] {

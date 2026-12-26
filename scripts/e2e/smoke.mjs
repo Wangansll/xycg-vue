@@ -1165,10 +1165,16 @@ async function main() {
                 { timeout: timeoutMs },
               )
               .catch(() => null)
-            const [download] = await Promise.all([
-              page.waitForEvent('download', { timeout: timeoutMs }),
-              btn.click({ timeout: timeoutMs }),
-            ])
+            const downloadP = page.waitForEvent('download', { timeout: timeoutMs })
+            await btn.click({ timeout: timeoutMs })
+            // 导出属于敏感操作：点击后先弹“验证本人身份”弹层，输入当前登录密码完成验证才会真正发起导出。
+            const stepupModal = page.locator('.stepup-modal').first()
+            await mustSee(stepupModal, '本人验证弹层')
+            const stepupPwd = stepupModal.locator('#stepup-password').first()
+            await mustSee(stepupPwd, '本人验证密码输入框')
+            await stepupPwd.fill(creds.password)
+            await stepupModal.locator('.stepup-submit').first().click({ timeout: timeoutMs })
+            const download = await downloadP
             const filename = download.suggestedFilename()
             let failure
             try {
@@ -1194,7 +1200,7 @@ async function main() {
               ok = false
             }
             assert(ok && hasAccount, '账号导出接口响应结构异常（缺少 ok/account.id）')
-            return `点击“导出账号数据”触发真实下载：${filename}（${size} 字节，GET /api/account/export 返回 200）；仅校验文件名与响应结构，未打印导出内容`
+            return `点击“导出账号数据”→ 本人验证弹层输入登录密码验证通过 → 触发真实下载：${filename}（${size} 字节，GET /api/account/export 返回 200）；仅校验文件名与响应结构，未打印导出内容`
           })
         }
 
