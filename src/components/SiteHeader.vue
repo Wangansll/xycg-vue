@@ -53,11 +53,10 @@ function goSearch(): void {
             type="search"
             aria-label="搜索办事、资料或菜名"
             autocomplete="off"
-            placeholder="搜办事 / 资料 / 菜名"
+            placeholder="搜办事、资料或菜名"
             @keydown.enter="goSearch"
           />
         </label>
-        <RouterLink class="btn sm" to="/campus?tab=guide">查办事</RouterLink>
         <NotificationBell v-if="auth.isAuthenticated" />
         <RouterLink
           v-if="auth.user"
@@ -142,14 +141,17 @@ function goSearch(): void {
   }
 }
 
-/* 小屏（≤380px）给已登录铃铛留出位置，避免头部操作区横向溢出。 */
+/* 小屏（≤380px）搜索栏自适应填满操作区，和通知铃铛保持同一行。 */
 @media (max-width: 380px) {
   .hdr-r {
+    width: 100%;
     gap: 6px;
   }
 
   .hdr-r .hsearch {
-    width: 140px;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
     padding: 0 9px;
   }
 }

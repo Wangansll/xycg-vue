@@ -231,7 +231,7 @@ body.xq-page .hdr .nav a.on::after {
     gap: 8px;
   }
   .hdr .hsearch {
-    width: 168px;
+    width: 190px;
     height: 36px;
     padding: 0 11px;
   }
@@ -267,6 +267,7 @@ body.xq-page .hdr .nav a.on::after {
 }
 .hsearch input {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: 0;
   background: transparent;
