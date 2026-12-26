@@ -17,6 +17,7 @@ import type { Course } from './timetable'
 import { useAuthStore } from '../stores/auth'
 import { useGuideProgressStore } from '../stores/guideProgress'
 import { useUserStore } from '../stores/user'
+import { readScopedItem, scopedStorageKey, writeScopedItem } from './personalScope'
 
 /**
  * 个人数据云同步引擎（登录态）：
@@ -162,12 +163,7 @@ function cleanTimetableForCloud(value: unknown): UserDataTimetable {
 }
 
 function readGpaRaw(): string {
-  if (typeof localStorage === 'undefined') return ''
-  try {
-    return localStorage.getItem(GPA_STORAGE_KEY) ?? ''
-  } catch {
-    return ''
-  }
+  return readScopedItem(GPA_STORAGE_KEY) ?? ''
 }
 
 /**
@@ -196,12 +192,8 @@ function normalizeGpaRows(value: unknown): GpaRow[] {
 }
 
 function writeGpaRows(rows: GpaRow[]): void {
-  if (typeof localStorage === 'undefined') return
-  try {
-    localStorage.setItem(GPA_STORAGE_KEY, JSON.stringify(rows))
-  } catch {
-    /* 配额满或被禁用时忽略：本机内存状态仍可用，下次保存再试 */
-  }
+  // 配额满或被禁用时 writeScopedItem 返回 false：本机内存状态仍可用，下次保存再试。
+  writeScopedItem(GPA_STORAGE_KEY, JSON.stringify(rows))
 }
 
 function hasPersonalData(data: UserCloudData): boolean {
@@ -474,17 +466,12 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
         state.value = 'empty'
         return
       }
-      // 云端为空、本机有数据：把本机快照作为第一版上传（云端无记录时会创建 revision=1）。
-      const result = await putWithRetry(snap, remote.revision, true, seq)
-      if (seq !== runSeq) return
-      revision.value = result.revision
-      updatedAt.value = result.updatedAt
-      baselineJson = snap.json
-      lastGpaRaw = snap.gpaRaw
-      failedJson = ''
-      hydrated = true
-      lastSyncedAt.value = Date.now()
-      state.value = 'synced'
+      // 云端为空、本机有数据：不自动上传。
+      // 访客与账号作用域已隔离；账号作用域中残留的数据可能是之前保存的，
+      // 是否作为第一版写入空云端必须由用户点「立即同步」明确确认。
+      hydrated = false
+      state.value = 'empty'
+      message.value = '云端暂无数据；本机有未上传的数据，确认要上传时请点击“立即同步”'
     } catch (error) {
       if (seq !== runSeq) return
       if (error instanceof UserDataRequestError && error.isConflict) {
@@ -600,7 +587,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     )
     if (typeof window !== 'undefined') {
       const onStorage = (event: StorageEvent) => {
-        if (event.key === null || event.key === GPA_STORAGE_KEY) onGpaMaybeChanged()
+        if (event.key === null || event.key === scopedStorageKey(GPA_STORAGE_KEY)) onGpaMaybeChanged()
       }
       window.addEventListener('storage', onStorage)
       disposers.push(() => window.removeEventListener('storage', onStorage))

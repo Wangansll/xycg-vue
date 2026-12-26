@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useSiteStore } from './site'
 import { useUiStore } from './ui'
@@ -8,6 +8,7 @@ import { routeStopsFromText, routeModeFromText, routeModesFromText } from '../li
 import { buildTimetableContext } from '../lib/xiaoqiTimetableContext'
 import { compressImage } from '../lib/image'
 import { isTimetableImportIntent, readTimetableFromImage } from '../lib/timetableAgent'
+import { personalScopeId, scopedStorageKey } from '../lib/personalScope'
 import { fetchModels, fetchStatus, requestAi, streamAi, type ChatRequest } from '../api/llm'
 import type { AiModel, ChatImage, ChatMessage, ChatSession } from '../types/xiaoqi'
 
@@ -26,7 +27,7 @@ export interface SendOptions {
 
 function readSessions(): ChatSession[] {
   try {
-    const raw = localStorage.getItem(SESSIONS_KEY)
+    const raw = localStorage.getItem(scopedStorageKey(SESSIONS_KEY))
     const list = raw ? (JSON.parse(raw) as ChatSession[]) : []
     if (!Array.isArray(list)) return []
     return list.filter((session) => session?.id && Array.isArray(session.messages)).slice(0, 12)
@@ -37,7 +38,7 @@ function readSessions(): ChatSession[] {
 
 function readModel(): string {
   try {
-    return localStorage.getItem(MODEL_KEY) || FALLBACK_MODELS[0].id
+    return localStorage.getItem(scopedStorageKey(MODEL_KEY)) || FALLBACK_MODELS[0].id
   } catch {
     return FALLBACK_MODELS[0].id
   }
@@ -45,7 +46,7 @@ function readModel(): string {
 
 function readWeb(): boolean {
   try {
-    return localStorage.getItem(WEB_KEY) === '1'
+    return localStorage.getItem(scopedStorageKey(WEB_KEY)) === '1'
   } catch {
     return false
   }
@@ -53,7 +54,7 @@ function readWeb(): boolean {
 
 function persistSessions(sessions: ChatSession[]): void {
   try {
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
+    localStorage.setItem(scopedStorageKey(SESSIONS_KEY), JSON.stringify(sessions))
   } catch {
     try {
       const slim = sessions.slice(0, 6).map((session) => ({
@@ -65,7 +66,7 @@ function persistSessions(sessions: ChatSession[]): void {
           fullImg: '',
         })),
       }))
-      localStorage.setItem(SESSIONS_KEY, JSON.stringify(slim))
+      localStorage.setItem(scopedStorageKey(SESSIONS_KEY), JSON.stringify(slim))
     } catch {
       /* 本机存储满了，当前会话仍保留在内存 */
     }
@@ -127,6 +128,23 @@ export const useXiaoqiStore = defineStore('xiaoqi', () => {
   let abortController: AbortController | null = null
   let typeTimer: number | null = null
   let runCounter = 0
+
+  /** 账号切换时中止旧账号请求、重载会话列表，避免旧回复写入新账号。 */
+  function loadFromScope(): void {
+    stop()
+    runCounter += 1
+    busy.value = false
+    abortController = null
+    sessions.value = readSessions()
+    messages.value = []
+    currentSessionId.value = ''
+    image.value = null
+    model.value = readModel()
+    web.value = readWeb()
+  }
+
+  // 小栖 store 是懒加载的；只在它已存在时跟随账号作用域切换，避免 main.ts 静态引入整包 AI 代码。
+  watch(personalScopeId, () => loadFromScope())
 
   const kbCount = computed(() => site.kbCount)
   const guideCount = computed(() => site.docs.length)
@@ -305,7 +323,7 @@ export const useXiaoqiStore = defineStore('xiaoqi', () => {
     if (busy.value) return
     web.value = !web.value
     try {
-      localStorage.setItem(WEB_KEY, web.value ? '1' : '0')
+      localStorage.setItem(scopedStorageKey(WEB_KEY), web.value ? '1' : '0')
     } catch {
       /* ignore */
     }
@@ -315,7 +333,7 @@ export const useXiaoqiStore = defineStore('xiaoqi', () => {
   function setModel(value: string): void {
     model.value = value
     try {
-      localStorage.setItem(MODEL_KEY, value)
+      localStorage.setItem(scopedStorageKey(MODEL_KEY), value)
     } catch {
       /* ignore */
     }
@@ -788,6 +806,7 @@ export const useXiaoqiStore = defineStore('xiaoqi', () => {
     statusText,
     modelName,
     init,
+    loadFromScope,
     retryConnection,
     send,
     stop,

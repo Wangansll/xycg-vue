@@ -3,13 +3,14 @@ import { defineStore } from 'pinia'
 import type { Profile, SavedItem, SavedType, TimetableState } from '../types/site'
 import type { UserCloudData } from '../api/user-data'
 import { normalizeTimetableState, currentTeachingWeek } from '../lib/timetable'
+import { scopedStorageKey } from '../lib/personalScope'
 
 const PREFIX = 'xycg_'
 
 function readStorage<T>(key: string, fallback: T): T {
   if (typeof localStorage === 'undefined') return fallback
   try {
-    const raw = localStorage.getItem(PREFIX + key)
+    const raw = localStorage.getItem(scopedStorageKey(PREFIX + key))
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as T | null
     return parsed ?? fallback
@@ -21,7 +22,7 @@ function readStorage<T>(key: string, fallback: T): T {
 function writeStorage(key: string, value: unknown): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(PREFIX + key, JSON.stringify(value))
+    localStorage.setItem(scopedStorageKey(PREFIX + key), JSON.stringify(value))
   } catch {
     /* localStorage 可能已满或被禁用，页面继续可用 */
   }
@@ -30,7 +31,7 @@ function writeStorage(key: string, value: unknown): void {
 function removeStorage(key: string): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.removeItem(PREFIX + key)
+    localStorage.removeItem(scopedStorageKey(PREFIX + key))
   } catch {
     /* ignore */
   }
@@ -54,6 +55,17 @@ export const useUserStore = defineStore('user', () => {
     opp: readFavorites('opp'),
   })
   const history = ref<SavedItem[]>(readStorage<SavedItem[]>('hist', []))
+
+  /** 账号切换时从当前作用域重新装载；不写入旧账号，也不读取其他作用域。 */
+  function loadFromScope(): void {
+    profile.value = readStorage<Profile>('profile', { name: '', klass: '' })
+    const saved = normalizeTimetableState(readStorage<TimetableState>('timetable2', { list: [], week: 1 }))
+    timetable.value = { ...saved, week: currentTeachingWeek() }
+    favorites.kb = readFavorites('kb')
+    favorites.dish = readFavorites('dish')
+    favorites.opp = readFavorites('opp')
+    history.value = readStorage<SavedItem[]>('hist', [])
+  }
 
   const allFavorites = computed(() =>
     [...favorites.kb, ...favorites.dish, ...favorites.opp].sort((a, b) => (b.ts || 0) - (a.ts || 0)),
@@ -252,6 +264,7 @@ export const useUserStore = defineStore('user', () => {
     historyCount,
     timetableCount,
     saveProfile,
+    loadFromScope,
     setTimetable,
     isFavorite,
     toggleFavorite,

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import PageHead from '../components/PageHead.vue'
 import { GPA_STORAGE_KEY, calcGpa } from '../lib/gpa'
+import { personalScopeId, readScopedItem, removeScopedItem, writeScopedItem } from '../lib/personalScope'
 
 interface Row {
   id: string
@@ -23,7 +24,7 @@ function makeRow(): Row {
 
 function loadRows(): void {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = readScopedItem(STORAGE_KEY)
     const parsed = raw ? (JSON.parse(raw) as unknown) : null
     if (Array.isArray(parsed)) {
       const valid = parsed
@@ -48,15 +49,15 @@ function loadRows(): void {
 const result = computed(() =>
   calcGpa(
     rows.value.map((row) => ({
-      credit: row.credit.trim() ? Number(row.credit) : Number.NaN,
-      score: row.score.trim() ? Number(row.score) : Number.NaN,
+      credit: String(row.credit).trim() ? Number(row.credit) : Number.NaN,
+      score: String(row.score).trim() ? Number(row.score) : Number.NaN,
     })),
   ),
 )
 const invalidCount = computed(
   () =>
     rows.value.filter((row) => {
-      if (!row.credit.trim() && !row.score.trim()) return false
+      if (!String(row.credit).trim() && !String(row.score).trim()) return false
       const credit = Number(row.credit)
       const score = Number(row.score)
       return !(Number.isFinite(credit) && credit > 0 && Number.isFinite(score) && score >= 0 && score <= 100)
@@ -80,7 +81,7 @@ function resetRows(): void {
   }
   if (!window.confirm('清空所有课程和成绩？本机保存的记录也会一起删掉。')) return
   rows.value = [makeRow()]
-  localStorage.removeItem(STORAGE_KEY)
+  removeScopedItem(STORAGE_KEY)
 }
 
 function fillSample(): void {
@@ -96,7 +97,7 @@ watch(
   rows,
   (value) => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+      writeScopedItem(STORAGE_KEY, JSON.stringify(value))
     } catch {
       /* 隐私模式下存不了就只在当前页计算 */
     }
@@ -105,6 +106,7 @@ watch(
 )
 
 onMounted(loadRows)
+watch(personalScopeId, () => loadRows())
 </script>
 
 <template>

@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { scopedStorageKey } from '../lib/personalScope'
 
 /** 办事指南进度：收藏、材料勾选。未登录时只存浏览器；登录后随账号云同步（见 src/lib/cloudSync.ts）。 */
 export const GUIDE_PROGRESS_STORAGE_KEY = 'xycg_guide_progress_v1'
@@ -64,7 +65,7 @@ function normalizeId(flowId: string): string {
 function readProgress(): GuideProgressMap {
   if (typeof localStorage === 'undefined') return {}
   try {
-    const raw = localStorage.getItem(GUIDE_PROGRESS_STORAGE_KEY)
+    const raw = localStorage.getItem(scopedStorageKey(GUIDE_PROGRESS_STORAGE_KEY))
     return raw ? normalizeProgress(JSON.parse(raw)) : {}
   } catch {
     return {}
@@ -74,7 +75,10 @@ function readProgress(): GuideProgressMap {
 function persistProgress(flows: GuideProgressMap): void {
   if (typeof localStorage === 'undefined') return
   try {
-    localStorage.setItem(GUIDE_PROGRESS_STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, flows }))
+    localStorage.setItem(
+      scopedStorageKey(GUIDE_PROGRESS_STORAGE_KEY),
+      JSON.stringify({ version: STORAGE_VERSION, flows }),
+    )
   } catch {
     // 存储被禁用或已满时，本次页内状态仍可继续使用。
   }
@@ -89,6 +93,11 @@ export const useGuideProgressStore = defineStore('guideProgress', () => {
     if (!entry.favorite && !entry.materials.length) delete flows.value[id]
     else flows.value[id] = entry
     persistProgress(flows.value)
+  }
+
+  /** 账号切换时从当前作用域重载；调用方负责在作用域变化后触发。 */
+  function loadFromScope(): void {
+    flows.value = readProgress()
   }
 
   function toggleFavorite(flowId: string): boolean {
@@ -141,7 +150,7 @@ export const useGuideProgressStore = defineStore('guideProgress', () => {
     flows.value = {}
     if (typeof localStorage === 'undefined') return
     try {
-      localStorage.removeItem(GUIDE_PROGRESS_STORAGE_KEY)
+      localStorage.removeItem(scopedStorageKey(GUIDE_PROGRESS_STORAGE_KEY))
     } catch {
       // 存储不可用时，内存状态已经清空。
     }
@@ -169,6 +178,7 @@ export const useGuideProgressStore = defineStore('guideProgress', () => {
 
   return {
     flows,
+    loadFromScope,
     favoriteCount,
     toggleFavorite,
     isFavorite,

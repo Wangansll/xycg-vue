@@ -50,6 +50,8 @@ export function applyDishFilters(dishes: Dish[], options: DishFilterOptions): Di
   })
 }
 
+import { scopedStorageKey } from './personalScope'
+
 export const WISHLIST_KEY = 'xycg_food_wishlist_v1'
 export const WISHLIST_MAX = 20
 
@@ -66,7 +68,7 @@ function isWishId(value: unknown): value is number {
 export function loadWishlist(storage?: Pick<Storage, 'getItem'>): number[] {
   try {
     const store = storage ?? globalThis.localStorage
-    const raw = store.getItem(WISHLIST_KEY)
+    const raw = store.getItem(scopedStorageKey(WISHLIST_KEY))
     const list: unknown = raw ? JSON.parse(raw) : []
     if (!Array.isArray(list)) return []
     return list.filter(isWishId).slice(0, WISHLIST_MAX)
@@ -79,7 +81,7 @@ export function loadWishlist(storage?: Pick<Storage, 'getItem'>): number[] {
 export function saveWishlist(ids: number[], storage?: Pick<Storage, 'setItem'>): void {
   try {
     const store = storage ?? globalThis.localStorage
-    store.setItem(WISHLIST_KEY, JSON.stringify(ids.slice(0, WISHLIST_MAX)))
+    store.setItem(scopedStorageKey(WISHLIST_KEY), JSON.stringify(ids.slice(0, WISHLIST_MAX)))
   } catch {
     // ignore
   }

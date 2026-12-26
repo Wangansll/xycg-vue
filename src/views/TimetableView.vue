@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useUserStore } from '../stores/user'
 import { useUiStore } from '../stores/ui'
 import {
@@ -31,6 +31,7 @@ import {
   type LaidCourse,
 } from '../lib/timetable'
 import { buildIcs, downloadIcs } from '../lib/ics'
+import { personalScopeId } from '../lib/personalScope'
 import {
   extractTimetableFile,
   importTimetableFile,
@@ -68,6 +69,9 @@ const ui = useUiStore()
 const lessons = ref<Course[]>(user.timetable.list.slice())
 const week = ref(user.timetable.week || currentTeachingWeek())
 const exams = ref<Exam[]>(loadExams())
+watch(personalScopeId, () => {
+  exams.value = loadExams()
+})
 const weekList = range(1, 30)
 const todayIndex = todayCol()
 

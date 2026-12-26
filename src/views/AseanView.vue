@@ -12,6 +12,7 @@ import {
   ASEAN_POLICY_CHECKED,
 } from '../data/asean'
 import type { AseanCountry } from '../data/asean'
+import { personalScopeId, readScopedItem, writeScopedItem } from '../lib/personalScope'
 
 const FX_URL = 'https://open.er-api.com/v6/latest/CNY'
 const CHECK_KEY = 'xycg_asean_check_v1'
@@ -208,31 +209,36 @@ watch(selectedCountry, async (value) => {
 watch(
   checked,
   (value) => {
-    try {
-      localStorage.setItem(CHECK_KEY, JSON.stringify(value))
-    } catch {
-      // 本机存储被禁用时，勾选仍然只在当前页面有效。
-    }
+    // 存储被禁用时 writeScopedItem 返回 false，勾选仍然只在当前页面有效。
+    writeScopedItem(CHECK_KEY, JSON.stringify(value))
   },
   { deep: true },
 )
+
+function loadChecklist(): void {
+  try {
+    const raw = readScopedItem(CHECK_KEY)
+    if (!raw) {
+      checked.value = ASEAN_CHECKLIST.map(() => false)
+      return
+    }
+    const saved = JSON.parse(raw) as unknown
+    if (Array.isArray(saved)) {
+      checked.value = ASEAN_CHECKLIST.map((_, index) => Boolean(saved[index]))
+    }
+  } catch {
+    // 忽略损坏的本机清单。
+  }
+}
+
+watch(personalScopeId, loadChecklist)
 
 onMounted(() => {
   clockTimer = window.setInterval(() => {
     now.value = new Date()
   }, 1000)
 
-  try {
-    const raw = localStorage.getItem(CHECK_KEY)
-    if (raw) {
-      const saved = JSON.parse(raw) as unknown
-      if (Array.isArray(saved)) {
-        checked.value = ASEAN_CHECKLIST.map((_, index) => Boolean(saved[index]))
-      }
-    }
-  } catch {
-    // 忽略损坏的本机清单。
-  }
+  loadChecklist()
 
   window.addEventListener('keydown', handleKeydown)
   void loadFx()

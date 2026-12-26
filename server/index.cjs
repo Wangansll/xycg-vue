@@ -1,7 +1,6 @@
 // server/index.cjs —— 生产/本地一体化入口
 // 同一个 Node 进程托管 dist/ 与 /api/llm/*，不再需要旧 xycg-web/serve.js。
 const http = require('http')
-const https = require('https')
 const fs = require('fs')
 const path = require('path')
 const { handleApi } = require('./api.cjs')
@@ -9,13 +8,10 @@ const { reloadNewsData } = require('./news.cjs')
 const mysqlDb = require('./mysql-db.cjs')
 const { syncSnapshotToMysql } = require('./news-mysql.cjs')
 const { startNewsScheduler } = require('./news-crawler.cjs')
-const { startZxProxy } = require('./zx-proxy.cjs')
 
 const HOST = process.env.HOST || '127.0.0.1'
 const PORT = Number(process.env.PORT || 4173)
 const DIST = path.resolve(__dirname, '../dist')
-const JW_PREFIX = '/gxmzdxxshxy_jsxsd'
-const JW_HOST = '49.234.155.183'
 
 // 生产启动自检：缺关键配置就直接拒绝启动，别等第一次请求才报 503
 if (process.env.NODE_ENV === 'production') {
@@ -49,7 +45,17 @@ const MIME = {
 
 // 文本资源构建时预生成 .br / .gz（scripts/ops/precompress.mjs）。
 // 响应时按 Accept-Encoding 依次尝试 br → gzip → 原文件；预压缩文件缺失或读取失败也会自动回退。
-const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.xml', '.txt', '.webmanifest'])
+const COMPRESSIBLE_EXTS = new Set([
+  '.html',
+  '.js',
+  '.mjs',
+  '.css',
+  '.json',
+  '.svg',
+  '.xml',
+  '.txt',
+  '.webmanifest',
+])
 
 function preferredEncodings(header) {
   const weights = new Map()
@@ -134,55 +140,6 @@ function sendFile(req, res, file, status = 200) {
   tryNext()
 }
 
-function proxyJw(req, res) {
-  const headers = { ...req.headers, host: JW_HOST }
-  headers.origin = 'https://' + JW_HOST
-  headers.referer = 'https://' + JW_HOST + (req.url || '/')
-  const proxyReq = https.request(
-    {
-      hostname: JW_HOST,
-      port: 443,
-      path: req.url || '/',
-      method: req.method,
-      headers,
-      rejectUnauthorized: false,
-    },
-    (proxyRes) => {
-      const outHeaders = { ...proxyRes.headers }
-      const isHttps = Boolean(req.socket.encrypted) || req.headers['x-forwarded-proto'] === 'https'
-      if (outHeaders['set-cookie']) {
-        const cookies = Array.isArray(outHeaders['set-cookie'])
-          ? outHeaders['set-cookie']
-          : [outHeaders['set-cookie']]
-        outHeaders['set-cookie'] = cookies.map((cookie) => {
-          let next = cookie.replace(/;\s*Domain=[^;]+/gi, '')
-          if (!isHttps) {
-            next = next.replace(/;\s*Secure/gi, '').replace(/;\s*SameSite=None/gi, '')
-          }
-          return next
-        })
-      }
-      if (outHeaders.location) {
-        outHeaders.location = outHeaders.location
-          .replace(/^https?:\/\/49\.234\.155\.183/i, '')
-          .replace(/^\/\/49\.234\.155\.183/i, '')
-      }
-      delete outHeaders['x-frame-options']
-      delete outHeaders['content-security-policy']
-      delete outHeaders['content-security-policy-report-only']
-      res.writeHead(proxyRes.statusCode || 502, outHeaders)
-      proxyRes.pipe(res)
-    },
-  )
-  proxyReq.on('error', () => {
-    if (!res.headersSent) {
-      res.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
-    }
-    res.end('教务系统代理暂时不可用')
-  })
-  req.pipe(proxyReq)
-}
-
 function handleStatic(req, res) {
   let pathname
   try {
@@ -215,10 +172,6 @@ function handleStatic(req, res) {
 }
 
 const server = http.createServer((req, res) => {
-  if ((req.url || '').startsWith(JW_PREFIX)) {
-    proxyJw(req, res)
-    return
-  }
   if (handleApi(req, res)) return
   handleStatic(req, res)
 })
@@ -226,7 +179,6 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log('xycg-vue：http://' + (HOST === '0.0.0.0' ? '127.0.0.1' : HOST) + ':' + PORT)
   console.log('静态目录：' + DIST)
-  startZxProxy(5175)
   startNewsScheduler({
     onUpdate: () => {
       reloadNewsData()

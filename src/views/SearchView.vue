@@ -7,6 +7,7 @@ import PageHead from '../components/PageHead.vue'
 import SearchIcon from '../components/SearchIcon.vue'
 import SearchResultRow from '../components/search/SearchResultRow.vue'
 import { kbSearchText } from '../lib/kbDocs'
+import { personalScopeId, readScopedItem, removeScopedItem, writeScopedItem } from '../lib/personalScope'
 import {
   GROUP_LABELS,
   GROUP_ORDER,
@@ -36,7 +37,7 @@ const chips = ['请假', '补考', '重修', '图书馆', '快递', '医保', '�
 
 function loadHistory(): string[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY)
+    const raw = readScopedItem(HISTORY_KEY)
     const list = raw ? JSON.parse(raw) : []
     if (!Array.isArray(list)) return []
     return list
@@ -52,23 +53,18 @@ function saveHistory(value: string): void {
   if (!word) return
   const next = [word, ...history.value.filter((v) => v !== word)].slice(0, HISTORY_LIMIT)
   history.value = next
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(next))
-  } catch {
-    // 忽略存储失败
-  }
+  writeScopedItem(HISTORY_KEY, JSON.stringify(next))
 }
 
 function clearHistory(): void {
   history.value = []
-  try {
-    localStorage.removeItem(HISTORY_KEY)
-  } catch {
-    // 忽略存储失败
-  }
+  removeScopedItem(HISTORY_KEY)
 }
 
 const history = ref<string[]>(loadHistory())
+watch(personalScopeId, () => {
+  history.value = loadHistory()
+})
 
 /** 读取条目可选元数据；字段缺失时不展示，不假设一定存在。 */
 function recordMeta(raw: unknown): SearchMeta | undefined {

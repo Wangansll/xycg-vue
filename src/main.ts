@@ -7,7 +7,10 @@ import router from './router'
 import { useCloudSyncStore } from './lib/cloudSync'
 import { registerServiceWorker } from './lib/pwa'
 import { useAuthStore } from './stores/auth'
+import { beginPersonalScopeResolution, setPersonalScope } from './lib/personalScope'
+import { useGuideProgressStore } from './stores/guideProgress'
 import { useSiteStore } from './stores/site'
+import { useUserStore } from './stores/user'
 
 /** 页面可见时每 60 秒续期一次；切到后台/离开页面后停止续期，30 分钟后会话失效。 */
 function startSessionHeartbeat(auth: ReturnType<typeof useAuthStore>): void {
@@ -69,6 +72,7 @@ function startSessionHeartbeat(auth: ReturnType<typeof useAuthStore>): void {
 }
 
 async function boot(): Promise<void> {
+  beginPersonalScopeResolution()
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
@@ -93,6 +97,21 @@ async function boot(): Promise<void> {
       void router.replace({ path: '/admin/login', query: { redirect: current.fullPath } })
     }
   })
+
+  // 本机个人数据按登录身份隔离：访客 key 与账号 key 不互通，换号/退出时先切作用域并重载内存，
+  // 之后云同步再按新的作用域初始化。必须在 cloudSync.start() 之前注册。
+  const userStore = useUserStore(pinia)
+  const guideStore = useGuideProgressStore(pinia)
+  watch(
+    () => (auth.initialized ? (auth.user?.id ?? '') : undefined),
+    (id) => {
+      if (id === undefined) return
+      if (!setPersonalScope(id || null)) return
+      userStore.loadFromScope()
+      guideStore.loadFromScope()
+    },
+    { immediate: true },
+  )
 
   startSessionHeartbeat(auth)
   // 登录（含恢复会话）后自动启动个人数据云同步；退出登录 / 会话失效时自动停止。

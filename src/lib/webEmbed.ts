@@ -42,26 +42,28 @@ const SAMEORIGIN = '站点返回 X-Frame-Options: SAMEORIGIN，浏览器禁止�
  * 求职就业、生活服务、社交、娱乐是站外入口，默认折叠。
  * 站外站点逐站验证 iframe：能稳定加载的直接内嵌，验证码、风控、空白页标为不可嵌入。
  * 学校官网、学院页、招生、就业、图书馆、支付平台均为 SAMEORIGIN；
- * 教务与智圩需要登录态，分别走同源路径代理和独立同站端口代理。
+ * 教务与智圩需要登录态，只提供官方入口并在新窗口打开；本站不代理、不接触登录表单和凭据。
  */
 export const EMBED_SITES: EmbedSite[] = [
   {
     key: 'jw',
     name: '教务一体化系统',
     url: 'https://49.234.155.183/gxmzdxxshxy_jsxsd/',
-    embedUrl: '/gxmzdxxshxy_jsxsd/',
     section: '办事系统',
-    embeddable: true,
+    embeddable: false,
+    externalOnly: true,
     login: true,
+    reason: '登录型站点请在新窗口访问官方入口；本站不代理教务登录，也不接触账号密码。',
   },
   {
     key: 'zx',
     name: '智圩教学平台',
     url: 'https://zx.xshxy.cn/',
     section: '办事系统',
-    embeddable: true,
+    embeddable: false,
+    externalOnly: true,
     login: true,
-    proxyPort: 5175,
+    reason: '登录型站点请在新窗口访问官方入口；本站不代理登录，也不接触账号密码。',
   },
   {
     key: 'school',

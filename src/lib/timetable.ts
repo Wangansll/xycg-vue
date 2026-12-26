@@ -4,6 +4,8 @@
  * 页面只认这一份数据，添加、文本导入、文件导入、截图识别最后都落到这里。
  */
 
+import { scopedStorageKey } from './personalScope'
+
 export type CourseColor = 'purple' | 'pink' | 'lavender' | 'rose' | 'blue' | 'mint' | 'amber'
 
 export interface Course {
@@ -1124,7 +1126,7 @@ const examSort = (a: Exam, b: Exam): number =>
 export function loadExams(): Exam[] {
   if (typeof localStorage === 'undefined') return []
   try {
-    const raw = localStorage.getItem(EXAM_KEY)
+    const raw = localStorage.getItem(scopedStorageKey(EXAM_KEY))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -1141,7 +1143,7 @@ export function loadExams(): Exam[] {
 export function persistExams(list: Exam[]): { ok: boolean; error: string } {
   if (typeof localStorage === 'undefined') return { ok: false, error: '当前环境不支持本地存储' }
   try {
-    localStorage.setItem(EXAM_KEY, JSON.stringify(list.slice().sort(examSort)))
+    localStorage.setItem(scopedStorageKey(EXAM_KEY), JSON.stringify(list.slice().sort(examSort)))
     return { ok: true, error: '' }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : '本地存储写入失败' }

@@ -26,12 +26,15 @@ describe('normalizeExternalUrl', () => {
 })
 
 describe('site registry', () => {
-  it('教务系统与智圩可内嵌，官网与学院页标注为禁止内嵌', () => {
-    expect(findSiteByKey('jw')?.embeddable).toBe(true)
-    expect(findSiteByKey('jw')?.embedUrl).toBe('/gxmzdxxshxy_jsxsd/')
+  it('教务系统与智圩只提供官方新窗口入口，官网与学院页标注为禁止内嵌', () => {
+    expect(findSiteByKey('jw')?.embeddable).toBe(false)
+    expect(findSiteByKey('jw')?.externalOnly).toBe(true)
+    expect(findSiteByKey('jw')?.embedUrl).toBeUndefined()
+    expect(findSiteByKey('jw')?.proxyPort).toBeUndefined()
     expect(findSiteByKey('jw')?.login).toBe(true)
-    expect(findSiteByKey('zx')?.embeddable).toBe(true)
-    expect(findSiteByKey('zx')?.proxyPort).toBe(5175)
+    expect(findSiteByKey('zx')?.embeddable).toBe(false)
+    expect(findSiteByKey('zx')?.externalOnly).toBe(true)
+    expect(findSiteByKey('zx')?.proxyPort).toBeUndefined()
     expect(findSiteByKey('school')?.embeddable).toBe(false)
     expect(findSiteByKey('lgxy')?.embeddable).toBe(false)
     expect(findSiteByKey('library')?.login).toBe(true)

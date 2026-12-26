@@ -4,6 +4,7 @@ import { useSiteStore } from '../stores/site'
 import { useDetailStore } from '../stores/detail'
 import { useUiStore } from '../stores/ui'
 import { placeholder, reviewTagClass } from '../lib/presentation'
+import { personalScopeId, readScopedItem, removeScopedItem, writeScopedItem } from '../lib/personalScope'
 import {
   applyDishFilters,
   dedupeDishes,
@@ -47,6 +48,10 @@ const transition = ref(false)
 const wheel = ref<HTMLCanvasElement | null>(null)
 const spinHistory = ref<SpinRecord[]>(loadSpinHistory())
 const wishlist = ref<number[]>(loadWishlist())
+watch(personalScopeId, () => {
+  spinHistory.value = loadSpinHistory()
+  wishlist.value = loadWishlist()
+})
 const shopSort = ref<'default' | 'good'>('default')
 
 const emptyFood: FoodData = { stats: {}, cats: [], shops: [], dishes: [] }
@@ -187,7 +192,7 @@ function isSpinRecord(value: unknown): value is SpinRecord {
 
 function loadSpinHistory(): SpinRecord[] {
   try {
-    const raw = localStorage.getItem(SPIN_HISTORY_KEY)
+    const raw = readScopedItem(SPIN_HISTORY_KEY)
     const list: unknown = raw ? JSON.parse(raw) : []
     return Array.isArray(list) ? list.filter(isSpinRecord).slice(0, SPIN_HISTORY_MAX) : []
   } catch {
@@ -202,20 +207,12 @@ function saveSpinRecord(record: SpinRecord): void {
     return
   }
   spinHistory.value = [record, ...spinHistory.value].slice(0, SPIN_HISTORY_MAX)
-  try {
-    localStorage.setItem(SPIN_HISTORY_KEY, JSON.stringify(spinHistory.value))
-  } catch {
-    // 存不了就算了，内存里的记录照样能用
-  }
+  writeScopedItem(SPIN_HISTORY_KEY, JSON.stringify(spinHistory.value))
 }
 
 function clearSpinHistory(): void {
   spinHistory.value = []
-  try {
-    localStorage.removeItem(SPIN_HISTORY_KEY)
-  } catch {
-    // ignore
-  }
+  removeScopedItem(SPIN_HISTORY_KEY)
 }
 
 function openSpinRecord(record: SpinRecord): void {
