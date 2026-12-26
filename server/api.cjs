@@ -841,9 +841,12 @@ function handleHealth(res) {
     /* package.json 读不到就用默认值 */
   }
   let commit = process.env.XYCG_GIT_SHA || ''
-  if (!commit) {
+  let release = process.env.XYCG_RELEASE || ''
+  if (!commit || !release) {
     try {
-      commit = fs.readFileSync(path.resolve(__dirname, '../REVISION'), 'utf8').trim().split(/\s+/)[0] || ''
+      const revision = fs.readFileSync(path.resolve(__dirname, '../REVISION'), 'utf8').trim().split(/\s+/)
+      if (!commit) commit = revision[0] || ''
+      if (!release) release = revision[1] || ''
     } catch (e) {
       /* 无 REVISION 文件时为 unknown，不代表任意提交 */
     }
@@ -852,7 +855,7 @@ function handleHealth(res) {
     ok: true,
     version,
     commit: commit || 'unknown',
-    release: process.env.XYCG_RELEASE || '',
+    release,
     upstream,
     queue: 0,
     uptime: Math.round(process.uptime()),
