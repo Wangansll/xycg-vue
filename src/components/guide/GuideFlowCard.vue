@@ -23,7 +23,7 @@ function toggleFavorite(): void {
 </script>
 
 <template>
-  <div class="kb-c guide-flow-card" @click="emit('open', flow)">
+  <div class="kb-c guide-flow-card" @click.stop="emit('open', flow)">
     <div class="guide-flow-card__head">
       <span class="tag blue">{{ BUSINESS_LABELS[flow.business] }}</span>
       <span class="guide-flow-card__identities">

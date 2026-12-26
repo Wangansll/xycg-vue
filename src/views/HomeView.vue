@@ -27,6 +27,7 @@ const detail = useDetailStore()
 const heroQuery = ref('')
 const base = import.meta.env.BASE_URL || '/'
 const campusImg = `${base}img/showreel-campus.webp`
+const campusImgSm = `${base}img/showreel-campus-sm.webp`
 const storyAnchor = ref<HTMLElement | null>(null)
 const storyReady = ref(false)
 let storyGate: (() => void) | null = null
@@ -333,7 +334,15 @@ const pad = (value: number): string =>
 
       <div class="notice-hero">
         <RouterLink class="hero-map" to="/campus" aria-label="打开校园 3D 地图">
-          <img :src="campusImg" alt="校园 3D 地图" />
+            <img
+              :src="campusImgSm"
+              :srcset="`${campusImgSm} 900w, ${campusImg} 1600w`"
+              sizes="(min-width: 2000px) 720px, (min-width: 981px) 560px, 100vw"
+              width="1600"
+              height="900"
+              alt="校园 3D 地图"
+              fetchpriority="high"
+            />
           <span class="hero-map-shade" aria-hidden="true"></span>
           <span class="hero-map-copy">
             <small>CAMPUS MAP</small>

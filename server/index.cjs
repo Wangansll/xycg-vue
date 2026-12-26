@@ -47,21 +47,91 @@ const MIME = {
   '.woff2': 'font/woff2',
 }
 
-function sendFile(res, file, status) {
-  fs.readFile(file, (err, buf) => {
-    if (err) {
-      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+// 文本资源构建时预生成 .br / .gz（scripts/ops/precompress.mjs）。
+// 响应时按 Accept-Encoding 依次尝试 br → gzip → 原文件；预压缩文件缺失或读取失败也会自动回退。
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.xml', '.txt', '.webmanifest'])
+
+function preferredEncodings(header) {
+  const weights = new Map()
+  for (const part of String(header || '').split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';')
+    if (!name) continue
+    let weight = 1
+    for (const param of params) {
+      const [key, value] = param.trim().split('=')
+      if (key === 'q') {
+        const parsed = Number(value)
+        if (Number.isFinite(parsed)) weight = parsed
+      }
+    }
+    weights.set(name, weight)
+  }
+  const accepted = (name) => weights.get(name) ?? weights.get('*') ?? 0
+  const out = []
+  if (accepted('br') > 0) out.push({ ext: '.br', encoding: 'br' })
+  if (accepted('gzip') > 0) out.push({ ext: '.gz', encoding: 'gzip' })
+  return out
+}
+
+function sendFile(req, res, file, status = 200) {
+  const originalExt = path.extname(file).toLowerCase()
+  const candidates = COMPRESSIBLE_EXTS.has(originalExt)
+    ? preferredEncodings(req.headers['accept-encoding'])
+    : []
+  // 最后一项永远是普通文件：既是第一层的压缩降级，也是读取失败后的第二层兜底。
+  const variants = [...candidates, { ext: '', encoding: null }]
+  const content = {
+    type: MIME[originalExt] || 'application/octet-stream',
+    cache: /-[A-Za-z0-9_-]{8,}\./.test(path.basename(file))
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache',
+  }
+  let index = 0
+
+  function tryNext() {
+    if (index >= variants.length) {
+      if (!res.headersSent) res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
       res.end('404')
       return
     }
-    const ext = path.extname(file).toLowerCase()
-    const hashed = /-[A-Za-z0-9_-]{8,}\./.test(path.basename(file))
-    res.writeHead(status || 200, {
-      'content-type': MIME[ext] || 'application/octet-stream',
-      'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    const variant = variants[index++]
+    const source = variant.ext ? file + variant.ext : file
+    fs.stat(source, (statError, stat) => {
+      if (statError || !stat.isFile()) {
+        tryNext()
+        return
+      }
+      const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}-${variant.encoding || 'identity'}"`
+      const headers = {
+        'content-type': content.type,
+        'cache-control': content.cache,
+        etag,
+        vary: 'Accept-Encoding',
+      }
+      if (variant.encoding) headers['content-encoding'] = variant.encoding
+      const ifNoneMatch = String(req.headers['if-none-match'] || '')
+      if (ifNoneMatch.split(',').some((tag) => tag.trim() === '*' || tag.trim() === etag)) {
+        res.writeHead(304, headers)
+        res.end()
+        return
+      }
+      fs.readFile(source, (readError, buf) => {
+        if (readError) {
+          if (variant.encoding) {
+            tryNext()
+            return
+          }
+          res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end('404')
+          return
+        }
+        res.writeHead(status, { ...headers, 'content-length': String(buf.length) })
+        res.end(buf)
+      })
     })
-    res.end(buf)
-  })
+  }
+
+  tryNext()
 }
 
 function proxyJw(req, res) {
@@ -131,7 +201,7 @@ function handleStatic(req, res) {
   }
   fs.stat(file, (err, stat) => {
     if (!err && stat.isFile()) {
-      sendFile(res, file)
+      sendFile(req, res, file)
       return
     }
     // history 路由回退；带扩展名的资源缺失时保持 404。
@@ -140,7 +210,7 @@ function handleStatic(req, res) {
       res.end('404')
       return
     }
-    sendFile(res, path.join(DIST, 'index.html'))
+    sendFile(req, res, path.join(DIST, 'index.html'))
   })
 }
 

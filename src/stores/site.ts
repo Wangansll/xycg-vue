@@ -143,13 +143,25 @@ export const useSiteStore = defineStore('site', () => {
     const base = import.meta.env.BASE_URL || '/'
 
     async function readJson<T>(source: SiteSource, file: string): Promise<T> {
-      const response = await fetch(`${base}data/${file}.json`, { cache: 'no-store' })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase()
-      if (contentType.includes('text/html')) throw new Error('返回了 HTML，不是 JSON')
-      const data = (await response.json()) as T
-      sourceReady.value[source] = true
-      return data
+      const url = `${base}data/${file}.json`
+      let lastError: unknown
+      // 一级：正常请求并允许浏览器按 ETag 复验缓存；二级：网络抖动/5xx 时短暂等待后重试一次。
+      // 仍失败则交给 Promise.allSettled 做源级降级，不因单个数据源拖垮整页。
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const response = await fetch(url, { cache: 'no-cache' })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase()
+          if (contentType.includes('text/html')) throw new Error('返回了 HTML，不是 JSON')
+          const data = (await response.json()) as T
+          sourceReady.value[source] = true
+          return data
+        } catch (error) {
+          lastError = error
+          if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 160))
+        }
+      }
+      throw lastError
     }
 
     try {
