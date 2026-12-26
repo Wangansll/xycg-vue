@@ -8,6 +8,7 @@ import { useCloudSyncStore } from './lib/cloudSync'
 import { registerServiceWorker } from './lib/pwa'
 import { useAuthStore } from './stores/auth'
 import { beginPersonalScopeResolution, setPersonalScope } from './lib/personalScope'
+import { publishAuthChange, startAuthSync } from './lib/authSync'
 import { useGuideProgressStore } from './stores/guideProgress'
 import { useSiteStore } from './stores/site'
 import { useUserStore } from './stores/user'
@@ -122,6 +123,25 @@ async function boot(): Promise<void> {
     { immediate: true },
   )
 
+  // 跨标签登录态：一个标签登录/退出/换号，其它标签立即切换作用域并停止旧账号同步。
+  let applyingRemoteAuth = false
+  startAuthSync((remoteUser) => {
+    const current = auth.user
+    if ((current?.id ?? '') === (remoteUser?.id ?? '') && current?.role === remoteUser?.role) return
+    applyingRemoteAuth = true
+    auth.applyExternalUser(remoteUser)
+    applyingRemoteAuth = false
+    // 广播只作为切换提示，再向服务端确认当前 Cookie 对应的真实会话。
+    void auth.restore(true)
+  })
+  watch(
+    () =>
+      `${auth.initialized ? '1' : '0'}|${auth.user?.id ?? ''}|${auth.user?.role ?? ''}|${auth.user?.emailVerified ?? ''}`,
+    () => {
+      if (!applyingRemoteAuth) publishAuthChange(auth.user)
+    },
+  )
+
   // 公共页先渲染，不在路由守卫里等待账号服务；会话恢复确认账号仍未绑定邮箱后，再统一送到绑定页。
   watch(
     () => [auth.initialized, auth.user?.role, auth.user?.emailVerified],
@@ -135,7 +155,10 @@ async function boot(): Promise<void> {
         current.path === '/bind-email' ||
         current.path === '/login' ||
         current.path === '/register' ||
-        current.path === '/forgot-password'
+        current.path === '/forgot-password' ||
+        current.path === '/privacy' ||
+        current.path === '/terms' ||
+        current.path === '/service'
       ) {
         return
       }

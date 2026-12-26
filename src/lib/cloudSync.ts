@@ -360,16 +360,25 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     return fallback
   }
 
-  async function getWithRetry(seq: number): Promise<UserDataGetResult> {
+  function currentUserId(): string {
+    return String(auth.user?.id || '')
+  }
+
+  /** 旧账号/旧标签的在途响应：runSeq 已变化，或当前页面认定的账号已不是请求预期账号。 */
+  function isStale(seq: number, expectedUserId: string): boolean {
+    return seq !== runSeq || !authed || !expectedUserId || currentUserId() !== expectedUserId
+  }
+
+  async function getWithRetry(seq: number, expectedUserId: string): Promise<UserDataGetResult> {
     try {
-      return await userDataApi.get()
+      return await userDataApi.get(expectedUserId)
     } catch (error) {
-      if (!(error instanceof UserDataRequestError) || !error.retryable || seq !== runSeq || !authed) {
+      if (!(error instanceof UserDataRequestError) || !error.retryable || isStale(seq, expectedUserId)) {
         throw error
       }
       await wait(SYNC_RETRY_DELAY_MS)
-      if (seq !== runSeq || !authed) throw error
-      return await userDataApi.get()
+      if (isStale(seq, expectedUserId)) throw error
+      return await userDataApi.get(expectedUserId)
     }
   }
 
@@ -382,6 +391,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     baseRevision: number | undefined,
     allowRetry: boolean,
     seq: number,
+    expectedUserId: string,
   ): Promise<UserDataPutResult> {
     if (utf8ByteLength(snap.json) > MAX_CLOUD_BYTES) {
       throw new UserDataRequestError({
@@ -390,8 +400,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
         retryable: false,
       })
     }
-    const send = (): Promise<UserDataPutResult> =>
-      baseRevision === undefined ? userDataApi.put(snap.data) : userDataApi.put(snap.data, baseRevision)
+    const send = (): Promise<UserDataPutResult> => userDataApi.put(snap.data, baseRevision, expectedUserId)
     try {
       return await send()
     } catch (error) {
@@ -399,13 +408,12 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
         !allowRetry ||
         !(error instanceof UserDataRequestError) ||
         !error.retryable ||
-        seq !== runSeq ||
-        !authed
+        isStale(seq, expectedUserId)
       ) {
         throw error
       }
       await wait(SYNC_RETRY_DELAY_MS)
-      if (seq !== runSeq || !authed) throw error
+      if (isStale(seq, expectedUserId)) throw error
       return await send()
     }
   }
@@ -449,13 +457,14 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
 
   /** 初始同步：GET 云端 → 有数据回灌 / 无数据时按需上传本机快照。 */
   async function initialize(seq: number): Promise<void> {
-    if (!authed || seq !== runSeq) return
+    const expectedUserId = currentUserId()
+    if (!authed || !expectedUserId || seq !== runSeq) return
     running = true
     state.value = 'syncing'
     message.value = ''
     try {
-      const remote = await getWithRetry(seq)
-      if (seq !== runSeq) return
+      const remote = await getWithRetry(seq, expectedUserId)
+      if (isStale(seq, expectedUserId)) return
       if (remote.data) {
         applyCloudData(remote.data)
         revision.value = remote.revision
@@ -483,8 +492,8 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       state.value = 'empty'
       message.value = '云端暂无数据；本机有未上传的数据，确认要上传时请点击“立即同步”'
     } catch (error) {
-      if (seq !== runSeq) return
-      if (error instanceof UserDataRequestError && error.isConflict) {
+      if (isStale(seq, expectedUserId)) return
+      if (error instanceof UserDataRequestError && error.isConflict && error.code !== 'identity_mismatch') {
         adoptConflict(error)
         return
       }
@@ -493,7 +502,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       state.value = 'error'
       message.value = failMessage(error, '云端同步失败，请稍后重试')
     } finally {
-      if (seq === runSeq) {
+      if (!isStale(seq, expectedUserId)) {
         running = false
         afterOperation()
       }
@@ -504,6 +513,8 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
   async function flushAuto(): Promise<void> {
     if (!authed || !hydrated || running || USE_MOCK) return
     const seq = runSeq
+    const expectedUserId = currentUserId()
+    if (!expectedUserId) return
     const snap = buildSnapshot()
     lastGpaRaw = snap.gpaRaw
     if (snap.json === baselineJson || snap.json === failedJson) return
@@ -511,8 +522,8 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     state.value = 'syncing'
     message.value = ''
     try {
-      const result = await putWithRetry(snap, revision.value, true, seq)
-      if (seq !== runSeq) return
+      const result = await putWithRetry(snap, revision.value, true, seq, expectedUserId)
+      if (isStale(seq, expectedUserId)) return
       revision.value = result.revision
       updatedAt.value = result.updatedAt
       baselineJson = snap.json
@@ -520,8 +531,8 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       lastSyncedAt.value = Date.now()
       state.value = 'synced'
     } catch (error) {
-      if (seq !== runSeq) return
-      if (error instanceof UserDataRequestError && error.isConflict) {
+      if (isStale(seq, expectedUserId)) return
+      if (error instanceof UserDataRequestError && error.isConflict && error.code !== 'identity_mismatch') {
         adoptConflict(error)
         return
       }
@@ -530,7 +541,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       state.value = 'error'
       message.value = failMessage(error, '自动同步失败，请稍后重试；本机数据未丢失')
     } finally {
-      if (seq === runSeq) {
+      if (!isStale(seq, expectedUserId)) {
         running = false
         afterOperation()
       }
@@ -647,14 +658,16 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     if (running) return false
     clearAutoTimer()
     const seq = runSeq
+    const expectedUserId = currentUserId()
+    if (!expectedUserId) return false
     const snap = buildSnapshot()
     lastGpaRaw = snap.gpaRaw
     running = true
     state.value = 'syncing'
     message.value = ''
     try {
-      const result = await putWithRetry(snap, undefined, true, seq)
-      if (seq !== runSeq) return false
+      const result = await putWithRetry(snap, undefined, true, seq, expectedUserId)
+      if (isStale(seq, expectedUserId)) return false
       revision.value = result.revision
       updatedAt.value = result.updatedAt
       baselineJson = snap.json
@@ -666,8 +679,8 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       setSyncPaused(false)
       return true
     } catch (error) {
-      if (seq !== runSeq) return false
-      if (error instanceof UserDataRequestError && error.isConflict) {
+      if (isStale(seq, expectedUserId)) return false
+      if (error instanceof UserDataRequestError && error.isConflict && error.code !== 'identity_mismatch') {
         adoptConflict(error)
         return false
       }
@@ -676,7 +689,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       message.value = failMessage(error, '同步失败，请稍后重试')
       return false
     } finally {
-      if (seq === runSeq) {
+      if (!isStale(seq, expectedUserId)) {
         running = false
         afterOperation()
       }
@@ -699,12 +712,14 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     if (running) return 'skipped'
     clearAutoTimer()
     const seq = runSeq
+    const expectedUserId = currentUserId()
+    if (!expectedUserId) return 'failed'
     running = true
     state.value = 'syncing'
     message.value = ''
     try {
-      const remote = await getWithRetry(seq)
-      if (seq !== runSeq) return 'skipped'
+      const remote = await getWithRetry(seq, expectedUserId)
+      if (isStale(seq, expectedUserId)) return 'skipped'
       revision.value = remote.revision
       updatedAt.value = remote.updatedAt
       if (!remote.data) {
@@ -721,12 +736,12 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       setSyncPaused(false)
       return 'restored'
     } catch (error) {
-      if (seq !== runSeq) return 'skipped'
+      if (isStale(seq, expectedUserId)) return 'skipped'
       state.value = 'error'
       message.value = failMessage(error, '从云端恢复失败，请稍后重试')
       return 'failed'
     } finally {
-      if (seq === runSeq) {
+      if (!isStale(seq, expectedUserId)) {
         running = false
         afterOperation()
       }
@@ -750,12 +765,14 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     if (running) return false
     clearAutoTimer()
     const seq = runSeq
+    const expectedUserId = currentUserId()
+    if (!expectedUserId) return false
     running = true
     state.value = 'syncing'
     message.value = ''
     try {
-      await userDataApi.delete()
-      if (seq !== runSeq) return false
+      await userDataApi.delete(expectedUserId)
+      if (isStale(seq, expectedUserId)) return false
       revision.value = 0
       updatedAt.value = null
       lastSyncedAt.value = null
@@ -767,12 +784,12 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       setSyncPaused(true)
       return true
     } catch (error) {
-      if (seq !== runSeq) return false
+      if (isStale(seq, expectedUserId)) return false
       state.value = 'error'
       message.value = failMessage(error, '删除云端数据失败，请稍后重试')
       return false
     } finally {
-      if (seq === runSeq) {
+      if (!isStale(seq, expectedUserId)) {
         running = false
         afterOperation()
       }

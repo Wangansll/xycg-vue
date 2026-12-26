@@ -840,9 +840,19 @@ function handleHealth(res) {
   } catch (e) {
     /* package.json 读不到就用默认值 */
   }
+  let commit = process.env.XYCG_GIT_SHA || ''
+  if (!commit) {
+    try {
+      commit = fs.readFileSync(path.resolve(__dirname, '../REVISION'), 'utf8').trim().split(/\s+/)[0] || ''
+    } catch (e) {
+      /* 无 REVISION 文件时为 unknown，不代表任意提交 */
+    }
+  }
   sendJson(res, 200, {
     ok: true,
     version,
+    commit: commit || 'unknown',
+    release: process.env.XYCG_RELEASE || '',
     upstream,
     queue: 0,
     uptime: Math.round(process.uptime()),

@@ -359,7 +359,7 @@ router.beforeEach(async (to) => {
       return true
     }
     const needsBind = Boolean(auth.user) && auth.user!.role === 'user' && auth.user!.emailVerified === false
-    if (needsBind) {
+    if (needsBind && !['/privacy', '/terms', '/service'].includes(to.path)) {
       const target = to.fullPath && to.fullPath !== '/' && to.fullPath !== '/bind-email' ? to.fullPath : ''
       return {
         path: '/bind-email',

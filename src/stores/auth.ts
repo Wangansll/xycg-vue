@@ -48,19 +48,24 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(user.value))
   let restoreInFlight: Promise<boolean> | null = null
+  let authEpoch = 0
 
   async function restore(force = false): Promise<boolean> {
     if (initialized.value && !force) return isAuthenticated.value
     if (restoreInFlight) return restoreInFlight
+    const epoch = authEpoch
     const task = (async () => {
       loading.value = true
       try {
         const next = await authApi.me()
         if (!next?.id) throw new Error('会话响应无效')
+        // 跨标签登录态已经变化时，丢弃这个旧会话请求的迟到结果。
+        if (epoch !== authEpoch) return isAuthenticated.value
         user.value = next
         clearSignedOutMark()
         return true
       } catch {
+        if (epoch !== authEpoch) return isAuthenticated.value
         user.value = null
         return false
       } finally {
@@ -141,6 +146,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await authApi.logout()
     } finally {
+      authEpoch += 1
+      restoreInFlight = null
       user.value = null
       initialized.value = true
       loading.value = false
@@ -149,8 +156,21 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function clear(): void {
+    authEpoch += 1
+    restoreInFlight = null
     user.value = null
     initialized.value = true
+  }
+
+  /** 接收其它标签广播的登录态并立即切换；调用方随后用 /api/auth/me 校验。 */
+  function applyExternalUser(next: AuthUser | null): void {
+    authEpoch += 1
+    restoreInFlight = null
+    loading.value = false
+    initialized.value = true
+    user.value = next && next.id ? next : null
+    if (user.value) clearSignedOutMark()
+    else markSignedOut()
   }
 
   return {
@@ -165,5 +185,6 @@ export const useAuthStore = defineStore('auth', () => {
     changePassword,
     logout,
     clear,
+    applyExternalUser,
   }
 })

@@ -48,7 +48,7 @@ const snapshot = computed(() => site.snapshotDate || '日期未知')
   <PageHead
     crumb="校园工具"
     title="校园工具"
-    :sub="`${tools.length} 个常用入口，打开即用；收藏、足迹和课表保存在本机。`"
+    :sub="`${tools.length} 个常用入口，打开即用；未登录时收藏、足迹和课表只存本机，登录后随账号云同步。`"
   >
     <template #meta
       ><b>{{ tools.length }}</b

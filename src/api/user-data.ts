@@ -205,10 +205,12 @@ function toRequestError(error: unknown, fallback: string): UserDataRequestError 
 
 export const userDataApi = {
   /** 读取当前登录用户的云端快照；云端无记录时 data=null、revision=0、updatedAt=null。 */
-  async get(): Promise<UserDataGetResult> {
+  async get(expectedUserId: string): Promise<UserDataGetResult> {
     let payload: UnknownRecord | null
     try {
-      const { data } = await http.get<unknown>('/user-data')
+      const { data } = await http.get<unknown>('/user-data', {
+        headers: { 'x-xycg-user': expectedUserId },
+      })
       payload = asRecord(data)
     } catch (error) {
       throw toRequestError(error, '读取云端数据失败')
@@ -240,14 +242,20 @@ export const userDataApi = {
    * - 传 baseRevision：乐观锁；服务端版本不一致时返回 409（抛 UserDataRequestError，带最新数据）。
    * - 不传 baseRevision：最后写入覆盖（用于“立即同步”强制以本机为准）。
    */
-  async put(data: UserCloudData, baseRevision?: number): Promise<UserDataPutResult> {
+  async put(
+    data: UserCloudData,
+    baseRevision: number | undefined,
+    expectedUserId: string,
+  ): Promise<UserDataPutResult> {
     const body: { data: UserCloudData; baseRevision?: number } = { data }
     if (typeof baseRevision === 'number' && Number.isFinite(baseRevision)) {
       body.baseRevision = Math.max(0, Math.floor(baseRevision))
     }
     let payload: UnknownRecord | null
     try {
-      const { data: raw } = await http.put<unknown>('/user-data', body)
+      const { data: raw } = await http.put<unknown>('/user-data', body, {
+        headers: { 'x-xycg-user': expectedUserId },
+      })
       payload = asRecord(raw)
     } catch (error) {
       throw toRequestError(error, '保存云端数据失败')
@@ -275,10 +283,12 @@ export const userDataApi = {
   },
 
   /** 删除当前登录用户的云端数据；本机数据不受影响。 */
-  async delete(): Promise<void> {
+  async delete(expectedUserId: string): Promise<void> {
     let payload: UnknownRecord | null
     try {
-      const { data } = await http.delete<unknown>('/user-data')
+      const { data } = await http.delete<unknown>('/user-data', {
+        headers: { 'x-xycg-user': expectedUserId },
+      })
       payload = asRecord(data)
     } catch (error) {
       throw toRequestError(error, '删除云端数据失败')

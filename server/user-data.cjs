@@ -277,15 +277,16 @@ function cloudState(row) {
   const parsed = parseJsonColumn(row.data)
   const revision = Number(row.revision)
   return {
-    data: isPlainObject(parsed) ? parsed : null,
+    data: row.deleted ? null : isPlainObject(parsed) ? parsed : null,
     revision: Number.isFinite(revision) && revision >= 0 ? Math.floor(revision) : 0,
     updatedAt: timeText(row.updated_at),
+    deleted: Boolean(row.deleted),
   }
 }
 
 async function readRow(userId) {
   const rows = await db.query(
-    'SELECT data, revision, updated_at FROM user_data WHERE user_id = ? LIMIT 1',
+    'SELECT data, revision, updated_at, deleted FROM user_data WHERE user_id = ? LIMIT 1',
     [userId],
   )
   return rows && rows[0] ? rows[0] : null
@@ -310,7 +311,7 @@ async function saveWithBase(userId, dataJson, baseRevision) {
   for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt += 1) {
     const now = db.dbNow()
     const updated = await db.execute(
-      'UPDATE user_data SET data = ?, revision = revision + 1, updated_at = ? WHERE user_id = ? AND revision = ?',
+      'UPDATE user_data SET data = ?, revision = revision + 1, updated_at = ? WHERE user_id = ? AND revision = ? AND deleted = 0',
       [dataJson, now, userId, baseRevision],
     )
     if (updated && Number(updated.affectedRows) === 1) {
@@ -319,6 +320,9 @@ async function saveWithBase(userId, dataJson, baseRevision) {
     const latest = await readRow(userId)
     if (latest) {
       const state = cloudState(latest)
+      // 已删除的云端记录保留墓碑版本：任何带 baseRevision 的旧自动写入（包括刚读到删除版本的设备）都只能冲突，
+      // 不能把已删除数据复活；只有不带 baseRevision 的显式“立即同步”才允许重新启用并写入。
+      if (state.deleted) return { saved: false, state }
       // 刚好有并发写入把版本推到与 baseRevision 相同：再试一次条件更新；否则返回冲突。
       if (state.revision === baseRevision) continue
       return { saved: false, state }
@@ -344,7 +348,7 @@ async function saveWithBase(userId, dataJson, baseRevision) {
 async function saveLastWriteWins(userId, dataJson) {
   for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt += 1) {
     const now = db.dbNow()
-    const rows = await db.query('SELECT revision FROM user_data WHERE user_id = ? LIMIT 1', [userId])
+    const rows = await db.query('SELECT revision, deleted FROM user_data WHERE user_id = ? LIMIT 1', [userId])
     const row = rows && rows[0]
     if (!row) {
       try {
@@ -358,7 +362,7 @@ async function saveLastWriteWins(userId, dataJson) {
     const current = Number(row.revision)
     if (!Number.isFinite(current) || current < 0) throw new Error('云端数据版本号异常')
     const updated = await db.execute(
-      'UPDATE user_data SET data = ?, revision = revision + 1, updated_at = ? WHERE user_id = ? AND revision = ?',
+      'UPDATE user_data SET data = ?, deleted = 0, revision = revision + 1, updated_at = ? WHERE user_id = ? AND revision = ?',
       [dataJson, now, userId, current],
     )
     if (updated && Number(updated.affectedRows) === 1) {
@@ -377,6 +381,7 @@ async function handleGet(req, res, user) {
     data: state.data,
     revision: state.revision,
     updatedAt: state.updatedAt,
+    deleted: state.deleted,
   })
 }
 
@@ -443,7 +448,11 @@ async function handlePut(req, res, user) {
 }
 
 async function handleDelete(req, res, user) {
-  await db.execute('DELETE FROM user_data WHERE user_id = ?', [String(user.id)])
+  // 保留一行墓碑并递增 revision，让多设备的旧自动写入必然冲突，而不是重新创建已删除的数据。
+  await db.execute(
+    'UPDATE user_data SET data = JSON_OBJECT(), deleted = 1, revision = revision + 1, updated_at = ? WHERE user_id = ?',
+    [db.dbNow(), String(user.id)],
+  )
   auth.sendJson(res, 200, { ok: true })
 }
 
@@ -469,6 +478,17 @@ async function handleUserData(req, res, pathname) {
   try {
     const user = await auth.requireUser(req, res, ALLOWED_ROLES)
     if (!user) return true
+    const expectedUser = String((req.headers && req.headers['x-xycg-user']) || '').trim()
+    if (!expectedUser || expectedUser !== String(user.id)) {
+      // 同一 Cookie 在其它标签换号/退出后，旧标签的预期身份与当前服务端会话不一致，直接拒绝读写。
+      auth.sendJson(res, 409, {
+        ok: false,
+        code: 'identity_mismatch',
+        error: '登录身份已变化，请刷新页面后再同步',
+        message: '登录身份已变化，请刷新页面后再同步',
+      })
+      return true
+    }
     if (method === 'GET') await handleGet(req, res, user)
     else if (method === 'PUT') await handlePut(req, res, user)
     else await handleDelete(req, res, user)

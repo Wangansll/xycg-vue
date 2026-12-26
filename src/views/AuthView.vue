@@ -378,6 +378,11 @@ onMounted(async () => {
           登录后，姓名、班级、课表、收藏、足迹、GPA
           与指南进度会随账号自动云同步；东盟清单、小栖会话、搜索与考试记录仅保存在本机。可在“我的”管理或清空；导出与注销需再次验证本人身份。
         </p>
+        <p class="auth-sub">
+          继续即表示同意 <RouterLink to="/terms">用户协议</RouterLink> 与
+          <RouterLink to="/privacy">隐私政策</RouterLink>；注册邮箱用于验证码及你选择开启的通知，AI
+          助手会按隐私政策所述处理提问与必要上下文。
+        </p>
 
         <form class="auth-form" novalidate :hidden="!restored" @submit.prevent="submit">
           <template v-if="verifying2fa">

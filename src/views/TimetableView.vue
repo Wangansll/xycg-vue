@@ -66,12 +66,10 @@ interface CourseForm {
 const user = useUserStore()
 const ui = useUiStore()
 
+let viewEpoch = 0
 const lessons = ref<Course[]>(user.timetable.list.slice())
 const week = ref(user.timetable.week || currentTeachingWeek())
 const exams = ref<Exam[]>(loadExams())
-watch(personalScopeId, () => {
-  exams.value = loadExams()
-})
 const weekList = range(1, 30)
 const todayIndex = todayCol()
 
@@ -91,6 +89,33 @@ const ocrBusy = ref(false)
 const ocrTip = ref('')
 const importFileInput = ref<HTMLInputElement | null>(null)
 const ocrInput = ref<HTMLInputElement | null>(null)
+
+function resetTimetableDrafts(): void {
+  showForm.value = false
+  Object.assign(form, blankForm(todayIndex + 1, 1))
+  showImport.value = false
+  importText.value = ''
+  preview.value = []
+  previewBad.value = 0
+  parsed.value = false
+  importTip.value = ''
+  importBusy.value = false
+  ocrBusy.value = false
+  ocrTip.value = ''
+}
+
+// 账号作用域切换或云端回灌/清空都会改 user.timetable：必须重载课表并作废旧草稿，不能沿用旧账号副本。
+watch(
+  [personalScopeId, () => user.timetable],
+  () => {
+    viewEpoch += 1
+    lessons.value = user.timetable.list.slice()
+    week.value = user.timetable.week || currentTeachingWeek()
+    exams.value = loadExams()
+    resetTimetableDrafts()
+  },
+  { deep: true },
+)
 
 onMounted(() => document.body.classList.add('timetable-page'))
 onUnmounted(() => document.body.classList.remove('timetable-page'))
@@ -346,8 +371,10 @@ function confirmImport(): void {
 }
 
 async function pasteClipboard(): Promise<void> {
+  const epoch = viewEpoch
   try {
     const text = await navigator.clipboard.readText()
+    if (epoch !== viewEpoch) return
     if (!text.trim()) {
       ui.showToast('剪贴板是空的')
       return
@@ -366,12 +393,15 @@ function pickImage(): void {
 }
 
 async function processImageFile(file: File): Promise<void> {
+  const epoch = viewEpoch
   ocrBusy.value = true
   ocrTip.value = '正在读取并压缩图片…'
   try {
     const prepared = await prepareTimetableImage(file)
+    if (epoch !== viewEpoch) return
     ocrTip.value = '正在识别图片里的课程…'
     const raw = await recognizeTimetableImage(prepared.dataUrl)
+    if (epoch !== viewEpoch) return
     const result = parseSource(raw)
     const rows = decorate(result.list)
     if (!rows.length) {
@@ -388,10 +418,11 @@ async function processImageFile(file: File): Promise<void> {
     importTip.value = `识别到 ${rows.length} 门，确认后覆盖整张课表，按第 1-16 周显示`
     ocrTip.value = ''
   } catch (error) {
+    if (epoch !== viewEpoch) return
     ocrTip.value = errorText(error)
     ui.showToast(errorText(error))
   } finally {
-    ocrBusy.value = false
+    if (epoch === viewEpoch) ocrBusy.value = false
   }
 }
 
@@ -403,6 +434,7 @@ async function onOcrChange(event: Event): Promise<void> {
 }
 
 async function importFile(file: File): Promise<void> {
+  const epoch = viewEpoch
   importBusy.value = true
   importTip.value = `正在解析 ${file.name || '文件'}…`
   preview.value = []
@@ -419,21 +451,25 @@ async function importFile(file: File): Promise<void> {
     if (ext === 'pdf' || ext === 'docx') {
       if (file.size > 4 * 1024 * 1024) throw new Error('PDF / DOCX 请压到 4MB 以内')
       let content = await extractTimetableFile(file)
+      if (epoch !== viewEpoch) return
       result = parseSource(content)
       if (!result.list.length) {
         importTip.value = '文字顺序有点乱，正在整理课程…'
         const structured = await structureTimetableText(content)
+        if (epoch !== viewEpoch) return
         content = structured
         result = parseSource(structured)
       }
       importText.value = content
     } else if (['txt', 'md', 'json'].includes(ext)) {
       const content = await readTextTimetableFile(file)
+      if (epoch !== viewEpoch) return
       importText.value = content
       result = parseSource(content)
     } else if (['csv', 'xlsx', 'xls', 'ics'].includes(ext)) {
       if (file.size > 8 * 1024 * 1024) throw new Error('文件超过 8MB')
       const response = await importTimetableFile(file)
+      if (epoch !== viewEpoch) return
       result = {
         list: response.list.map(normalizeCourse).filter((course): course is Course => Boolean(course)),
         bad: response.bad.map((item) => String(item)),
@@ -443,6 +479,7 @@ async function importFile(file: File): Promise<void> {
       throw new Error('支持 CSV / XLSX / XLS / ICS / TXT / PDF / DOCX')
     }
     const rows = decorate(result.list)
+    if (epoch !== viewEpoch) return
     preview.value = rows
     previewBad.value = result.bad.length
     parsed.value = true
@@ -451,10 +488,11 @@ async function importFile(file: File): Promise<void> {
       : '文件里没有识别到课程，检查表头，或改用「识别」截图'
     if (!rows.length) ui.showToast('没有识别到课程')
   } catch (error) {
+    if (epoch !== viewEpoch) return
     importTip.value = errorText(error)
     ui.showToast(errorText(error))
   } finally {
-    importBusy.value = false
+    if (epoch === viewEpoch) importBusy.value = false
   }
 }
 

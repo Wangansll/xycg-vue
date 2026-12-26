@@ -182,6 +182,11 @@ async function logout() {
         不是你的账号？
         <button type="button" class="bind-link" :disabled="submitting" @click="logout">退出登录</button>
       </p>
+      <p class="bind-foot">
+        继续即表示同意 <RouterLink to="/terms">用户协议</RouterLink> 与
+        <RouterLink to="/privacy">隐私政策</RouterLink>；可在
+        <RouterLink to="/service">工具说明</RouterLink> 查看数据如何处理。
+      </p>
     </div>
   </section>
 </template>

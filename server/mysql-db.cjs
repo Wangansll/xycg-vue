@@ -269,6 +269,15 @@ async function migrateStepUpCodes(client) {
   }
 }
 
+/** 云端删除保留墓碑版本：user_data.deleted（老库平滑升级）。 */
+async function migrateUserDataTombstone(client) {
+  const [cols] = await client.query("SHOW COLUMNS FROM user_data LIKE 'deleted'")
+  if (!cols || !cols[0]) {
+    await client.query('ALTER TABLE user_data ADD COLUMN deleted TINYINT(1) NOT NULL DEFAULT 0')
+    console.log('[mysql] user_data.deleted 已加入（云端删除墓碑）')
+  }
+}
+
 /** 第五轮：反馈回复字段、评论所属用户字段（老库平滑升级）。 */
 async function migrateWave5(client) {
   const [feedbackCols] = await client.query('SHOW COLUMNS FROM feedback')
@@ -344,6 +353,7 @@ async function init() {
   await migrateUserRoles(pool)
   await migrateAccountScope(pool)
   await migrateStepUpCodes(pool)
+  await migrateUserDataTombstone(pool)
   await migrateWave5(pool)
   await seedSnapshot(pool)
   await seedAdmin(pool)
