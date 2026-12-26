@@ -868,6 +868,14 @@ function handleHealth(res) {
  * @param {import('http').ServerResponse} res
  * @returns {boolean}
  */
+function hasControlChars(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 function handleApi(req, res) {
   let p
   try {
@@ -876,7 +884,7 @@ function handleApi(req, res) {
     sendJson(res, 400, { ok: false, error: '请求路径不合法' })
     return true
   }
-  if (/[\u0000-\u001f\u007f]/.test(p)) {
+  if (hasControlChars(p)) {
     sendJson(res, 400, { ok: false, error: '请求路径不合法' })
     return true
   }

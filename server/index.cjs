@@ -140,6 +140,14 @@ function sendFile(req, res, file, status = 200) {
   tryNext()
 }
 
+function hasControlChars(value) {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
 function handleStatic(req, res) {
   let pathname
   try {
@@ -150,7 +158,7 @@ function handleStatic(req, res) {
     return
   }
   // 解码后的路径不得包含 NUL 或其它控制字符；否则 fs.stat 会同步抛错，绝不能让它带崩整个 Node 进程。
-  if (/[\u0000-\u001f\u007f]/.test(pathname)) {
+  if (hasControlChars(pathname)) {
     res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
     res.end('400')
     return
