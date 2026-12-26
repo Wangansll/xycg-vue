@@ -16,20 +16,20 @@ const sceneTimes = ['07:50', '12:10', '15:30', '21:00']
 // 免费素材（Mixkit Stock Video Free License），见 HOME-LAB.md 的素材出处
 const sceneMedia = {
   morning: {
-    video: `${base}media/story/morning-campus.mp4`,
-    poster: `${base}media/story/morning-campus.jpg`,
+    video: `${base}media/story/morning-campus-1080.mp4`,
+    poster: `${base}media/story/morning-campus-1080.jpg`,
   },
   lunch: {
-    video: `${base}media/story/lunch-food.mp4`,
-    poster: `${base}media/story/lunch-food.jpg`,
+    video: `${base}media/story/lunch-food-1080.mp4`,
+    poster: `${base}media/story/lunch-food-1080.jpg`,
   },
   errand: {
-    video: `${base}media/story/afternoon-desk.mp4`,
-    poster: `${base}media/story/afternoon-desk.jpg`,
+    video: `${base}media/story/afternoon-desk-1080.mp4`,
+    poster: `${base}media/story/afternoon-desk-1080.jpg`,
   },
   night: {
-    video: `${base}media/story/night-park.mp4`,
-    poster: `${base}media/story/night-park.jpg`,
+    video: `${base}media/story/night-park-1080.mp4`,
+    poster: `${base}media/story/night-park-1080.jpg`,
   },
 }
 
