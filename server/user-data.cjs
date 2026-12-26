@@ -24,6 +24,7 @@
 // - 日志只记录错误 message，不记录用户数据。
 const db = require('./mysql-db.cjs')
 const auth = require('./auth-mysql.cjs')
+const stepup = require('./stepup.cjs')
 
 const ROUTE = '/api/user-data'
 const ALLOWED_ROLES = ['user', 'editor', 'admin']
@@ -449,10 +450,26 @@ async function handlePut(req, res, user) {
 
 async function handleDelete(req, res, user) {
   // 保留一行墓碑并递增 revision，让多设备的旧自动写入必然冲突，而不是重新创建已删除的数据。
-  await db.execute(
-    'UPDATE user_data SET data = JSON_OBJECT(), deleted = 1, revision = revision + 1, updated_at = ? WHERE user_id = ?',
-    [db.dbNow(), String(user.id)],
-  )
+  // 即使此前从未上传过快照（没有行），也先建立 deleted=1 的墓碑，保证首次上传并发也有删除版本可比较。
+  const userId = String(user.id)
+  for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt += 1) {
+    const now = db.dbNow()
+    const updated = await db.execute(
+      'UPDATE user_data SET data = JSON_OBJECT(), deleted = 1, revision = revision + 1, updated_at = ? WHERE user_id = ?',
+      [now, userId],
+    )
+    if (updated && Number(updated.affectedRows) === 1) break
+    try {
+      await db.execute(
+        'INSERT INTO user_data (user_id, data, revision, deleted, created_at, updated_at) VALUES (?, JSON_OBJECT(), 1, 1, ?, ?)',
+        [userId, now, now],
+      )
+      break
+    } catch (error) {
+      if (!isDuplicateError(error)) throw error
+      // 并发插入：回到循环用 UPDATE 递增墓碑版本。
+    }
+  }
   auth.sendJson(res, 200, { ok: true })
 }
 
@@ -488,6 +505,19 @@ async function handleUserData(req, res, pathname) {
         message: '登录身份已变化，请刷新页面后再同步',
       })
       return true
+    }
+    if (method === 'DELETE') {
+      const ticket = String((req.headers && req.headers['x-stepup-ticket']) || '')
+      const verified = stepup.consume(ticket, { userId: String(user.id), sessionHash: auth.sessionHashOf(req) })
+      if (!verified) {
+        auth.sendJson(res, 403, {
+          ok: false,
+          code: 'stepup_required',
+          error: '删除云端数据前需要先完成本人身份验证',
+          message: '删除云端数据前需要先完成本人身份验证',
+        })
+        return true
+      }
     }
     if (method === 'GET') await handleGet(req, res, user)
     else if (method === 'PUT') await handlePut(req, res, user)

@@ -283,11 +283,11 @@ export const userDataApi = {
   },
 
   /** 删除当前登录用户的云端数据；本机数据不受影响。 */
-  async delete(expectedUserId: string): Promise<void> {
+  async delete(expectedUserId: string, stepUpTicket: string): Promise<void> {
     let payload: UnknownRecord | null
     try {
       const { data } = await http.delete<unknown>('/user-data', {
-        headers: { 'x-xycg-user': expectedUserId },
+        headers: { 'x-xycg-user': expectedUserId, 'x-stepup-ticket': stepUpTicket },
       })
       payload = asRecord(data)
     } catch (error) {

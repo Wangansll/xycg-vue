@@ -753,13 +753,17 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
    * 删除后暂停自动上传（hydrated=false），避免下一次本地改动又把数据悄悄传回云端；
    * 用户可点「立即同步」重新上传，或点「从云端恢复」重新读取。
    */
-  async function removeCloudData(): Promise<boolean> {
+  async function removeCloudData(stepUpTicket: string): Promise<boolean> {
     if (USE_MOCK) {
       message.value = '当前为本地演示模式，未启用云同步'
       return false
     }
     if (!authed || !auth.isAuthenticated) {
       message.value = '请先登录后再删除云端数据'
+      return false
+    }
+    if (!stepUpTicket) {
+      message.value = '删除云端数据前需要先完成本人身份验证'
       return false
     }
     if (running) return false
@@ -771,7 +775,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     state.value = 'syncing'
     message.value = ''
     try {
-      await userDataApi.delete(expectedUserId)
+      await userDataApi.delete(expectedUserId, stepUpTicket)
       if (isStale(seq, expectedUserId)) return false
       revision.value = 0
       updatedAt.value = null

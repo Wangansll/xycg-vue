@@ -551,7 +551,8 @@ async function handleStepUpAlipayStart(req, res, user) {
     return
   }
   const url = new URL(req.url || '/', 'http://127.0.0.1')
-  const action = url.searchParams.get('action') === 'delete' ? 'delete' : 'export'
+    const rawAction = url.searchParams.get('action')
+    const action = rawAction === 'delete' ? 'delete' : rawAction === 'cloud-delete' ? 'cloud-delete' : 'export'
   const state = auth.createOAuthState('alipay', {
     stepup: { userId: String(user.id), sessionHash: auth.sessionHashOf(req), action },
   })

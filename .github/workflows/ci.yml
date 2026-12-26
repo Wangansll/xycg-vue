@@ -61,3 +61,18 @@ jobs:
           test -f dist/index.html.gz
           test -f dist/data/food.json.br
           test -f dist/data/food.json.gz
+
+      - name: Record release artifact hashes
+        run: |
+          sha256sum dist/index.html dist/assets/index-*.js dist/assets/index-*.css > release-sha256.txt
+          cat release-sha256.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            release-sha256.txt
+            dist/index.html
+            dist/assets/index-*.js
+            dist/assets/index-*.css

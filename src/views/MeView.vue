@@ -138,7 +138,17 @@ async function deleteCloudData(): Promise<void> {
     return
   }
   disarmCloudDelete()
-  const ok = await cloud.removeCloudData()
+  const ticket = validStepupTicket()
+  if (!ticket) {
+    await openStepUp('cloud-delete')
+    return
+  }
+  await performCloudDelete(ticket)
+}
+
+async function performCloudDelete(ticket: string): Promise<void> {
+  const ok = await cloud.removeCloudData(ticket)
+  if (ok) resetStepupTicket()
   ui.showToast(ok ? '云端数据已删除，本机数据保留' : cloud.message || '删除云端数据失败，请稍后重试')
 }
 
@@ -170,7 +180,7 @@ interface AccountExportPayload {
   feedbackCount: number
 }
 
-type StepUpAction = 'export' | 'delete'
+type StepUpAction = 'export' | 'delete' | 'cloud-delete'
 type StepUpMethod = 'password' | 'email' | 'alipay'
 
 // 本人验证票据只放内存：服务端 5 分钟有效、用一次作废，不写 localStorage / sessionStorage。
@@ -284,10 +294,13 @@ async function onStepUpGranted(ticket: string, expiresIn: number): Promise<void>
   ui.showToast('本人验证通过')
   if (action === 'export') {
     await exportAccountData()
-  } else {
+  } else if (action === 'delete') {
     showDeleteAccount.value = true
     deleteConfirm.value = ''
     deleteError.value = ''
+  } else {
+    const cloudTicket = validStepupTicket()
+    if (cloudTicket) await performCloudDelete(cloudTicket)
   }
 }
 
@@ -369,6 +382,9 @@ function confirmAlipayBack(): void {
   stepupAction.value = action
   if (action === 'export') {
     void exportAccountData()
+  } else if (action === 'cloud-delete') {
+    const ticket = validStepupTicket()
+    if (ticket) void performCloudDelete(ticket)
   } else if (auth.user?.role === 'user') {
     deleteConfirm.value = ''
     deleteError.value = ''
@@ -713,7 +729,8 @@ onMounted(async () => {
   const ticketQ = typeof q.stepup_ticket === 'string' ? q.stepup_ticket : ''
   const errQ = typeof q.stepup_error === 'string' ? q.stepup_error : ''
   if (!ticketQ && !errQ) return
-  const actionQ: StepUpAction = q.stepup_action === 'delete' ? 'delete' : 'export'
+  const actionQ: StepUpAction =
+    q.stepup_action === 'delete' ? 'delete' : q.stepup_action === 'cloud-delete' ? 'cloud-delete' : 'export'
   const rest: Record<string, string> = {}
   Object.keys(q).forEach((key) => {
     if (
@@ -1003,7 +1020,11 @@ onBeforeUnmount(() => {
             </div>
             <p class="stepup-lead">
               为保护账号安全，{{
-                stepupAction === 'delete' ? '注销账号' : '导出账号数据'
+                stepupAction === 'delete'
+                  ? '注销账号'
+                  : stepupAction === 'cloud-delete'
+                    ? '删除云端数据'
+                    : '导出账号数据'
               }}前需要先确认是你本人在操作。
             </p>
             <p v-if="stepupMethodsLoading" class="stepup-hint">正在获取可用的验证方式…</p>
@@ -1128,7 +1149,11 @@ onBeforeUnmount(() => {
               <template v-else-if="stepupMethod === 'alipay' && stepupMethods.alipay">
                 <p class="stepup-hint">
                   将跳转到支付宝。注意：这台浏览器已经登录支付宝时，支付宝会直接静默放行跳回，不会让你再输密码、扫码或点同意（支付宝网页授权无法强制二次确认）。跳回本站后还需要你亲手再点一次确认，才会{{
-                    stepupAction === 'delete' ? '进入注销确认' : '导出账号数据'
+                    stepupAction === 'delete'
+                      ? '进入注销确认'
+                      : stepupAction === 'cloud-delete'
+                        ? '确认删除云端数据'
+                        : '导出账号数据'
                   }}。
                 </p>
                 <div class="stepup-actions">
@@ -1176,12 +1201,22 @@ onBeforeUnmount(() => {
               所以这一跳只能核对“浏览器里的支付宝账号”和当前账号
               {{ auth.user ? '@' + auth.user.username : '' }}
               绑定的那个是否一致，不能证明此刻操作的是你本人。要继续{{
-                alipayBackAction === 'delete' ? '注销账号' : '导出账号数据'
+                alipayBackAction === 'delete'
+                  ? '注销账号'
+                  : alipayBackAction === 'cloud-delete'
+                    ? '删除云端数据'
+                    : '导出账号数据'
               }}，请在这里亲手点一次确认；不确认则票据作废。想要真正的当次验证，请改用登录密码或绑定邮箱验证码。
             </p>
             <div class="stepup-actions">
               <button class="btn stepup-submit" type="button" @click="confirmAlipayBack">
-                {{ alipayBackAction === 'delete' ? '继续注销' : '确认导出' }}
+                {{
+                  alipayBackAction === 'delete'
+                    ? '继续注销'
+                    : alipayBackAction === 'cloud-delete'
+                      ? '确认删除'
+                      : '确认导出'
+                }}
               </button>
               <button class="btn ghost" type="button" @click="cancelAlipayBack">取消本次验证</button>
             </div>

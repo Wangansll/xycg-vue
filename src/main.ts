@@ -125,22 +125,23 @@ async function boot(): Promise<void> {
 
   // 跨标签登录态：一个标签登录/退出/换号，其它标签立即切换作用域并停止旧账号同步。
   let applyingRemoteAuth = false
-  startAuthSync((remoteUser) => {
-    const current = auth.user
-    if ((current?.id ?? '') === (remoteUser?.id ?? '') && current?.role === remoteUser?.role) return
+  let lastPublishedAuth = ''
+  const authSignature = () =>
+    `${auth.initialized ? '1' : '0'}|${auth.user?.id ?? ''}|${auth.user?.role ?? ''}|${auth.user?.emailVerified ?? ''}`
+  startAuthSync(() => {
     applyingRemoteAuth = true
-    auth.applyExternalUser(remoteUser)
-    applyingRemoteAuth = false
-    // 广播只作为切换提示，再向服务端确认当前 Cookie 对应的真实会话。
-    void auth.restore(true)
+    // 广播只携带变化通知：先立即停掉旧身份同步，再向服务端核验当前 Cookie 对应的真实会话。
+    auth.applyExternalUser(null)
+    void auth.restore(true).finally(() => {
+      lastPublishedAuth = authSignature()
+      applyingRemoteAuth = false
+    })
   })
-  watch(
-    () =>
-      `${auth.initialized ? '1' : '0'}|${auth.user?.id ?? ''}|${auth.user?.role ?? ''}|${auth.user?.emailVerified ?? ''}`,
-    () => {
-      if (!applyingRemoteAuth) publishAuthChange(auth.user)
-    },
-  )
+  watch(authSignature, (signature) => {
+    if (applyingRemoteAuth || signature === lastPublishedAuth) return
+    lastPublishedAuth = signature
+    publishAuthChange()
+  })
 
   // 公共页先渲染，不在路由守卫里等待账号服务；会话恢复确认账号仍未绑定邮箱后，再统一送到绑定页。
   watch(
