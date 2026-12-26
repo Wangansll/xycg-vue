@@ -373,29 +373,32 @@ const pad = (value: number): string =>
     <div v-else class="home-story-placeholder" aria-hidden="true"></div>
   </div>
 
-  <section class="sec tight">
-    <div class="container">
-      <div class="stats-band">
-        <div class="sb-intro">
-          <span class="sb-eyebrow"><i aria-hidden="true"></i>QUICK FIND</span>
-          <h3>搜一下就知道</h3>
+  <section class="quickfind" aria-labelledby="quickfind-title">
+    <span class="qf-watermark" aria-hidden="true">SEARCH</span>
+    <div class="container qf-in">
+      <div class="qf-head">
+        <div class="qf-copy">
+          <span class="qf-eyebrow"><i aria-hidden="true"></i>QUICK FIND</span>
+          <h2 id="quickfind-title">搜一下，<em>就知道。</em></h2>
           <p>办事流程、百科条目、食堂菜名，一次搜完。</p>
-          <span class="sb-hint">点任意词条直达结果 <span aria-hidden="true">→</span></span>
         </div>
+        <span class="qf-hint">点任意词条直达结果 <i aria-hidden="true">→</i></span>
+      </div>
+      <nav class="qf-grid" aria-label="热门搜索">
         <RouterLink
           v-for="(item, index) in hotSearches"
           :key="item.q"
-          class="n hs sb-link"
+          class="qf-item"
           :to="{ path: '/search', query: { q: item.q } }"
         >
-          <span class="sb-no" aria-hidden="true">{{ '0' + (index + 1) }}</span>
-          <span class="sb-text"
-            ><b>{{ item.q }}</b
-            ><span>{{ item.d }}</span></span
-          >
-          <span class="sb-arrow" aria-hidden="true">↗</span>
+          <span class="qf-no" aria-hidden="true">{{ pad(index + 1) }}</span>
+          <span class="qf-body">
+            <b>{{ item.q }}</b>
+            <em>{{ item.d }}</em>
+          </span>
+          <span class="qf-arrow" aria-hidden="true">↗</span>
         </RouterLink>
-      </div>
+      </nav>
     </div>
   </section>
 </template>
@@ -1518,5 +1521,302 @@ const pad = (value: number): string =>
 /* 首屏缩放由脚本按视口高度计算（窄屏不缩），让向下滚动箭头完整显示 */
 .hero .container.hero-in {
   zoom: var(--hero-zoom, 1);
+}
+
+/* 首页底部快捷搜索：接住夜晚一幕的深蓝，做成一条整幅编辑式索引带 */
+.quickfind {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(54px, 5vw, 86px) 0 clamp(50px, 4.4vw, 78px);
+  background:
+    radial-gradient(820px 420px at 88% -15%, rgba(243, 164, 95, 0.2), transparent 70%),
+    radial-gradient(720px 440px at 6% 112%, rgba(59, 124, 214, 0.22), transparent 72%),
+    linear-gradient(135deg, #07182f 0%, #0b2240 48%, #11335f 100%);
+  color: #fff;
+}
+.quickfind::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.13) 1px, transparent 1.2px);
+  background-size: 26px 26px;
+  mask-image: linear-gradient(100deg, transparent 8%, #000 42%, transparent 86%);
+  -webkit-mask-image: linear-gradient(100deg, transparent 8%, #000 42%, transparent 86%);
+  opacity: 0.34;
+  pointer-events: none;
+}
+.qf-watermark {
+  position: absolute;
+  right: -0.04em;
+  bottom: -0.22em;
+  z-index: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(150px, 21vw, 360px);
+  font-weight: 800;
+  font-style: italic;
+  line-height: 0.72;
+  letter-spacing: -0.08em;
+  color: rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.qf-in {
+  position: relative;
+  z-index: 1;
+}
+.qf-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: clamp(24px, 2.8vw, 38px);
+}
+.qf-copy {
+  min-width: 0;
+}
+.qf-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.4;
+  letter-spacing: 2.8px;
+  color: #ffc28d;
+}
+.qf-eyebrow i {
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: #f3a45f;
+  box-shadow: 0 0 12px rgba(243, 164, 95, 0.9);
+}
+.qf-head h2 {
+  margin: 14px 0 0;
+  font-size: clamp(36px, 3.6vw, 54px);
+  line-height: 1.04;
+  letter-spacing: -1.6px;
+  font-weight: 900;
+  color: #fff;
+}
+.qf-head h2 em {
+  font-family: 'Noto Serif SC', 'Songti SC', 'SimSun', Georgia, serif;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: -1px;
+  color: #ffd2a6;
+}
+.qf-head p {
+  margin: 14px 0 0;
+  font-size: clamp(13px, 1.05vw, 15px);
+  line-height: 1.75;
+  letter-spacing: 0.2px;
+  color: rgba(255, 255, 255, 0.62);
+}
+.qf-hint {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  letter-spacing: 0.4px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+.qf-hint i {
+  font-style: normal;
+  font-size: 14px;
+  color: #ffc28d;
+}
+.qf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+.qf-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 138px;
+  padding: 20px 22px 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  color: #fff;
+  transition: background 0.25s ease;
+}
+.qf-item:first-child {
+  border-left: 0;
+}
+.qf-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: linear-gradient(90deg, #f2a25c, #ffd4a8);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s ease;
+}
+.qf-item:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+}
+.qf-item:hover::after {
+  transform: scaleX(1);
+}
+.qf-item:focus-visible {
+  outline: 2px solid #ffc28d;
+  outline-offset: -2px;
+}
+.qf-no {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 1.8px;
+  color: #ffc28d;
+}
+.qf-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 34px;
+}
+.qf-body b {
+  font-size: clamp(18px, 1.4vw, 22px);
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: 0.2px;
+  color: #fff;
+}
+.qf-body em {
+  font-style: normal;
+  font-size: 11.5px;
+  line-height: 1.4;
+  letter-spacing: 0.6px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.qf-arrow {
+  position: absolute;
+  right: 20px;
+  top: 18px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12px;
+  line-height: 1;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+.qf-item:hover .qf-arrow {
+  border-color: #f2a25c;
+  background: #f2a25c;
+  color: #0b2240;
+  transform: translate(2px, -2px);
+}
+
+@media (min-width: 2000px) {
+  .quickfind .container {
+    max-width: clamp(1200px, min(70vw, calc(200svh - 1400px)), 1480px);
+  }
+}
+
+@media (min-width: 981px) and (max-width: 1100px) {
+  .qf-item {
+    padding: 18px 16px 16px;
+  }
+  .qf-body {
+    padding-right: 28px;
+  }
+  .qf-body b {
+    font-size: 18px;
+  }
+  .qf-arrow {
+    right: 14px;
+    top: 16px;
+    width: 28px;
+    height: 28px;
+  }
+}
+
+@media (max-width: 980px) {
+  .quickfind {
+    padding: 46px 0 42px;
+  }
+  .qf-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 26px;
+  }
+  .qf-head h2 {
+    font-size: clamp(32px, 5.2vw, 42px);
+  }
+  .qf-hint {
+    padding: 7px 13px;
+    font-size: 11px;
+  }
+  .qf-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .qf-item {
+    min-height: 120px;
+    padding: 18px 18px 16px;
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .qf-item:nth-child(-n + 2) {
+    border-top: 0;
+  }
+  .qf-item:nth-child(even) {
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
+  }
+}
+
+@media (max-width: 640px) {
+  .quickfind {
+    padding: 38px 0 34px;
+  }
+  .qf-head h2 {
+    font-size: 34px;
+    letter-spacing: -1px;
+  }
+  .qf-grid {
+    grid-template-columns: 1fr;
+  }
+  .qf-item {
+    min-height: 98px;
+    gap: 12px;
+    padding: 16px 16px 14px;
+    border-left: 0 !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .qf-item:first-child {
+    border-top: 0;
+  }
+  .qf-body b {
+    font-size: 18px;
+  }
+  .qf-arrow {
+    right: 16px;
+    top: 16px;
+  }
 }
 </style>
