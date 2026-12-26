@@ -47,22 +47,32 @@ export const useAuthStore = defineStore('auth', () => {
   const initialized = ref(false)
 
   const isAuthenticated = computed(() => Boolean(user.value))
+  let restoreInFlight: Promise<boolean> | null = null
 
   async function restore(force = false): Promise<boolean> {
     if (initialized.value && !force) return isAuthenticated.value
-    loading.value = true
+    if (restoreInFlight) return restoreInFlight
+    const task = (async () => {
+      loading.value = true
+      try {
+        const next = await authApi.me()
+        if (!next?.id) throw new Error('会话响应无效')
+        user.value = next
+        clearSignedOutMark()
+        return true
+      } catch {
+        user.value = null
+        return false
+      } finally {
+        initialized.value = true
+        loading.value = false
+      }
+    })()
+    restoreInFlight = task
     try {
-      const next = await authApi.me()
-      if (!next?.id) throw new Error('会话响应无效')
-      user.value = next
-      clearSignedOutMark()
-      return true
-    } catch {
-      user.value = null
-      return false
+      return await task
     } finally {
-      initialized.value = true
-      loading.value = false
+      if (restoreInFlight === task) restoreInFlight = null
     }
   }
 

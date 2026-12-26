@@ -331,17 +331,20 @@ router.beforeEach(async (to) => {
   // 强制绑定邮箱：普通账号未绑定已验证邮箱时，除 /bind-email 外的所有前台页面一律先跳到绑定页；
   // 已绑定账号访问 /bind-email 则送回正常页面。后台（/admin*）与管理员/编辑账号不受影响。
   if (!to.path.startsWith('/admin')) {
-    const authenticated = await auth.restore()
-    const needsBind =
-      authenticated && Boolean(auth.user) && auth.user!.role === 'user' && auth.user!.emailVerified === false
-    const redirectQuery =
-      typeof to.query.redirect === 'string' &&
-      to.query.redirect.startsWith('/') &&
-      !to.query.redirect.startsWith('/bind-email') &&
-      !to.query.redirect.startsWith('/login')
-        ? to.query.redirect
-        : ''
     if (to.path === '/bind-email') {
+      const authenticated = await auth.restore()
+      const needsBind =
+        authenticated &&
+        Boolean(auth.user) &&
+        auth.user!.role === 'user' &&
+        auth.user!.emailVerified === false
+      const redirectQuery =
+        typeof to.query.redirect === 'string' &&
+        to.query.redirect.startsWith('/') &&
+        !to.query.redirect.startsWith('/bind-email') &&
+        !to.query.redirect.startsWith('/login')
+          ? to.query.redirect
+          : ''
       if (!authenticated) {
         return { path: '/login', query: { redirect: '/bind-email' } }
       }
@@ -350,6 +353,12 @@ router.beforeEach(async (to) => {
       }
       return true
     }
+    // 公共页与法律页先渲染，不等账号服务；恢复会话完成后再由 main.ts 守卫处理强制绑定邮箱。
+    if (!auth.initialized) {
+      void auth.restore()
+      return true
+    }
+    const needsBind = Boolean(auth.user) && auth.user!.role === 'user' && auth.user!.emailVerified === false
     if (needsBind) {
       const target = to.fullPath && to.fullPath !== '/' && to.fullPath !== '/bind-email' ? to.fullPath : ''
       return {

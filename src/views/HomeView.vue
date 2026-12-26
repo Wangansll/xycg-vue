@@ -231,7 +231,15 @@ const pad = (value: number): string =>
             </div>
             <ul class="tl-dishes">
               <li v-if="!heroBig.dishes.length" class="tl-empty">数据加载中…</li>
-              <li v-for="dish in heroBig.dishes" :key="dish.key" @click.prevent.stop="dish.open()">
+              <li
+                v-for="dish in heroBig.dishes"
+                :key="dish.key"
+                role="button"
+                tabindex="0"
+                @click.prevent.stop="dish.open()"
+                @keydown.enter.prevent.stop="dish.open()"
+                @keydown.space.prevent.stop="dish.open()"
+              >
                 <img class="tl-thumb" :src="dish.img" :alt="dish.name" loading="lazy" />
                 <span class="tl-dinfo">
                   <span class="tl-dname">{{ dish.name }}</span>
@@ -358,7 +366,16 @@ const pad = (value: number): string =>
           <span class="cnt">{{ site.docsCount ?? '—' }} 条办事文件</span>
         </div>
         <div class="nh-list">
-          <div v-for="(item, index) in docList" :key="item.id" class="nh-row" @click="detail.openKb(item.id)">
+          <div
+            v-for="(item, index) in docList"
+            :key="item.id"
+            class="nh-row"
+            role="button"
+            tabindex="0"
+            @click="detail.openKb(item.id)"
+            @keydown.enter.prevent="detail.openKb(item.id)"
+            @keydown.space.prevent="detail.openKb(item.id)"
+          >
             <span class="no">{{ pad(index + 1) }}</span>
             <div class="bd">
               <b>{{ item.t }}</b><span>{{ publicSourceLabel(item.s?.title) }}</span>

@@ -311,15 +311,17 @@ watch(visibleHits, () => {
     <div v-if="site.error" class="warn-bar">部分数据不可用：{{ site.error }}</div>
 
     <div v-if="query" class="chips filter-chips">
-      <span
+      <button
         v-for="filter in filters"
         :key="filter.key"
+        type="button"
         class="chip"
         :class="{ on: activeFilter === filter.key }"
+        :aria-pressed="activeFilter === filter.key"
         @click="activeFilter = filter.key"
       >
         {{ filter.label }} {{ filter.count }}
-      </span>
+      </button>
     </div>
 
     <div v-if="query" class="result-bar">共 {{ total }} 条结果</div>
@@ -354,14 +356,18 @@ watch(visibleHits, () => {
         <div v-if="history.length" class="history-block">
           <div class="history-head">
             <span class="tiny">最近搜索</span>
-            <span class="history-clear" @click="clearHistory">清空</span>
+            <button type="button" class="history-clear" @click="clearHistory">清空</button>
           </div>
           <div class="chips">
-            <span v-for="word in history" :key="word" class="chip" @click="search(word)">{{ word }}</span>
+            <button v-for="word in history" :key="word" type="button" class="chip" @click="search(word)">
+              {{ word }}
+            </button>
           </div>
         </div>
         <div class="chips">
-          <span v-for="chip in chips" :key="chip" class="chip" @click="search(chip)">{{ chip }}</span>
+          <button v-for="chip in chips" :key="chip" type="button" class="chip" @click="search(chip)">
+            {{ chip }}
+          </button>
         </div>
         <div class="tiny" style="margin-top: 16px">
           也可以搜菜名、店铺、地点，例如「老友粉」「图书馆」「一岭」。
@@ -423,6 +429,10 @@ watch(visibleHits, () => {
 }
 
 .history-clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
   font-size: 12px;
   color: var(--mute);
   cursor: pointer;
@@ -430,5 +440,15 @@ watch(visibleHits, () => {
 
 .history-clear:hover {
   color: var(--orange);
+}
+
+.chip {
+  font-family: inherit;
+}
+
+.chip:focus-visible,
+.history-clear:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 </style>

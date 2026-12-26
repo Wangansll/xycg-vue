@@ -79,7 +79,10 @@ const snapshot = computed(() => site.snapshotDate || '日期未知')
         </div>
         <div>
           <div style="font-size: 13px; font-weight: 700; margin-bottom: 6px">本机数据</div>
-          <div class="muted">姓名、班级、课表、收藏与足迹只存在浏览器里，换设备不同步，清空即删。</div>
+          <div class="muted">
+            未登录时，姓名、班级、课表、收藏、足迹、GPA
+            与指南进度只存在浏览器里；登录后随账号自动云同步。东盟清单、小栖会话等仅存本机；可在“我的”清空本机或管理云端。
+          </div>
         </div>
       </div>
     </div>

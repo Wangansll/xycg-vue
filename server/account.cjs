@@ -59,6 +59,8 @@ const OWNED_TABLE_DELETES = {
   oauth_identities: 'DELETE FROM oauth_identities WHERE user_id = ?',
   user_data: 'DELETE FROM user_data WHERE user_id = ?',
   feedback: 'DELETE FROM feedback WHERE user_id = ?',
+  notifications: 'DELETE FROM notifications WHERE user_id = ?',
+  subscriptions: 'DELETE FROM subscriptions WHERE user_id = ?',
 }
 
 function fail(message) {
@@ -156,6 +158,16 @@ async function deleteOwned(connection, table, userId) {
     await connection.execute(OWNED_TABLE_DELETES[table], [userId])
   } catch (error) {
     if (isMissingTable(error)) return
+    throw error
+  }
+}
+
+/** 按邮箱等条件清理附属记录；旧库没有该表时忽略，其它错误触发事务回滚。 */
+async function executeOptional(connection, sql, params) {
+  try {
+    return await connection.execute(sql, params)
+  } catch (error) {
+    if (isMissingTable(error)) return null
     throw error
   }
 }
@@ -682,9 +694,35 @@ async function handleDelete(req, res, user) {
       throw denied
     }
     const username = String(locked.username || row.username || '')
+    const [contactRows] = await connection.execute(
+      'SELECT email FROM user_contacts WHERE user_id = ? LIMIT 1 FOR UPDATE',
+      [userId],
+    )
+    const email = contactRows && contactRows[0] && contactRows[0].email ? String(contactRows[0].email) : ''
 
     // 先删子表、最后删 users；任一语句失败都整体回滚，不留下半注销状态。
     await connection.execute('DELETE FROM sessions WHERE user_id = ?', [userId])
+    // 评论保留讨论上下文但去掉账号关联与昵称；个人通知、订阅偏好、待发邮件与验证码一并删除。
+    await executeOptional(
+      connection,
+      "UPDATE news_comments SET user_id = NULL, author = '已注销用户' WHERE user_id = ?",
+      [userId],
+    )
+    await executeOptional(connection, 'UPDATE audit_logs SET actor_user_id = NULL, actor_username = ? WHERE actor_user_id = ?', [
+      '已注销用户',
+      userId,
+    ])
+    await deleteOwned(connection, 'notifications', userId)
+    await deleteOwned(connection, 'subscriptions', userId)
+    if (email) {
+      await executeOptional(connection, 'DELETE FROM newsletter_subscriptions WHERE email = ?', [email])
+      await executeOptional(connection, 'DELETE FROM email_outbox WHERE to_email = ?', [email])
+    }
+    await executeOptional(connection, 'DELETE FROM auth_codes WHERE target = ? OR target = ? OR target = ?', [
+      email,
+      username,
+      email ? email.toLowerCase() : username,
+    ])
     await deleteOwned(connection, 'user_contacts', userId)
     await deleteOwned(connection, 'oauth_identities', userId)
     await deleteOwned(connection, 'user_data', userId)
@@ -698,11 +736,11 @@ async function handleDelete(req, res, user) {
 
     // 提交成功后写一条审计（只含操作元数据；audit_logs 不随账号删除，失败不影响注销结果）。
     await recordAudit(req, {
-      actorUserId: userId,
-      actorUsername: username,
+      actorUserId: null,
+      actorUsername: '已注销用户',
       action: 'account.delete.self',
       targetType: 'user',
-      targetId: userId,
+      targetId: 'deleted',
       detail: '普通用户完成本人验证后通过“我的”页面自助注销账号',
     })
 

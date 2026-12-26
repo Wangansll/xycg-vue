@@ -530,7 +530,7 @@ function selectSource(next: SourceMode): void {
       <div class="t2-classbar">
         <span class="t2-class-label">当前课表</span>
         <b>{{ user.profile.klass || '本机课表' }}</b>
-        <span class="t2-class-hint">在「我的」里填班级 · 只存本机</span>
+        <span class="t2-class-hint">在「我的」里填班级 · 未登录只存本机，登录后随账号同步</span>
       </div>
 
       <NextClassBar :courses="lessons" />
@@ -647,7 +647,7 @@ function selectSource(next: SourceMode): void {
       <div class="t2-foot">
         <p>
           <span class="t2-swipe">表格可左右滑；</span
-          >点课块可改或删；课表只存本机，换浏览器、清缓存就没了。课程均为自定义，未接校方接口，请以教务通知为准。
+          >点课块可改或删；未登录时课表只存本机，登录后随账号自动云同步；清缓存前请确认已登录同步。课程均为自定义，未接校方接口，请以教务通知为准。
         </p>
         <div class="t2-foot-actions">
           <button class="t2-link" type="button" @click="exportCsv">导出 CSV</button>

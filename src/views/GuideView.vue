@@ -140,7 +140,7 @@ onBeforeUnmount(() => {
           我的办事
           <em v-if="favoriteCount">{{ favoriteCount }}</em>
         </button>
-        <span class="tiny">收藏的流程留在这里，材料进度只存本机</span>
+        <span class="tiny">收藏的流程留在这里；材料进度未登录只存本机，登录后随账号同步</span>
       </div>
 
       <div v-if="filtered.length" class="jobs">

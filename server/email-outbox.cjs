@@ -39,6 +39,8 @@ const DEFAULT_INTERVAL_MS = 30000
 const MIN_INTERVAL_MS = 1000
 const MAX_INTERVAL_MS = 24 * 60 * 60 * 1000
 const DEFAULT_KICKOFF_MS = 1000
+const DEFAULT_RETENTION_DAYS = 30
+const PURGE_INTERVAL_MS = 60 * 60 * 1000
 const STATUS_VALUES = ['pending', 'sending', 'sent', 'failed']
 const ITEM_COLUMNS =
   'id, to_email, subject, kind, status, attempts, max_attempts, last_error, next_attempt_at, sent_at, created_at, updated_at'
@@ -364,6 +366,25 @@ function processEmailQueue(options) {
   return activeProcess
 }
 
+function outboxRetentionDays() {
+  const raw = Number(process.env.EMAIL_OUTBOX_RETENTION_DAYS)
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_RETENTION_DAYS
+  return Math.min(3650, Math.max(1, Math.round(raw)))
+}
+
+/**
+ * 清理超过保留期的已发送 / 最终失败邮件记录（不删 pending / sending）。
+ * 默认保留 30 天，可用 EMAIL_OUTBOX_RETENTION_DAYS=1..3650 调整。
+ */
+async function purgeOldOutbox(now = Date.now()) {
+  const cutoff = db.dbNow(new Date(now - outboxRetentionDays() * 24 * 60 * 60 * 1000))
+  const result = await db.execute(
+    "DELETE FROM email_outbox WHERE status IN ('sent', 'failed') AND updated_at < ?",
+    [cutoff],
+  )
+  return result && Number(result.affectedRows) ? Number(result.affectedRows) : 0
+}
+
 // ---------- 后台 worker ----------
 
 let workerHandle = null
@@ -390,6 +411,7 @@ function startEmailWorker(options) {
 
   let stopped = false
   let working = false
+  let lastPurgeAt = 0
   const tick = () => {
     if (stopped || working) return
     working = true
@@ -397,6 +419,14 @@ function startEmailWorker(options) {
       .then(() => processEmailQueue())
       .catch((error) => {
         console.warn('[email-outbox] worker tick failed:', safeErrorCode(error))
+      })
+      .then(() => {
+        if (Date.now() - lastPurgeAt < PURGE_INTERVAL_MS) return
+        lastPurgeAt = Date.now()
+        return purgeOldOutbox()
+      })
+      .catch((error) => {
+        console.warn('[email-outbox] retention purge failed:', safeErrorCode(error))
       })
       .then(() => {
         working = false
@@ -645,6 +675,7 @@ module.exports = {
   processEmailQueue,
   startEmailWorker,
   handleEmailAdmin,
+  purgeOldOutbox,
   // 纯函数工具，供自测/运维脚本复用（不属于业务 API 契约）。
   _internals: { maskEmail, backoffMs, mailFailureReason, normalizeSubject, truncateUtf8, normalizeDedupeKey },
 }

@@ -17,7 +17,7 @@ import type { Course } from './timetable'
 import { useAuthStore } from '../stores/auth'
 import { useGuideProgressStore } from '../stores/guideProgress'
 import { useUserStore } from '../stores/user'
-import { readScopedItem, scopedStorageKey, writeScopedItem } from './personalScope'
+import { readScopedItem, removeScopedItem, scopedStorageKey, writeScopedItem } from './personalScope'
 
 /**
  * 个人数据云同步引擎（登录态）：
@@ -68,6 +68,16 @@ const MAX_HISTORY = 100
 const MAX_WEEKS = 30
 
 const SAVED_TYPES: SavedType[] = ['kb', 'dish', 'opp']
+const CLOUD_PAUSED_KEY = 'xycg_cloud_sync_paused'
+
+function isSyncPaused(): boolean {
+  return readScopedItem(CLOUD_PAUSED_KEY) === '1'
+}
+
+function setSyncPaused(paused: boolean): void {
+  if (paused) writeScopedItem(CLOUD_PAUSED_KEY, '1')
+  else removeScopedItem(CLOUD_PAUSED_KEY)
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -543,6 +553,11 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       message.value = '当前为本地演示模式，未启用云同步；使用真实后端登录后可自动同步'
       return
     }
+    if (isSyncPaused()) {
+      state.value = 'idle'
+      message.value = '自动同步已暂停；本机数据保留，点击“立即同步”可重新上传，或点“从云端恢复”取回云端数据'
+      return
+    }
     startPoll()
     void initialize(runSeq)
   }
@@ -648,6 +663,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       lastSyncedAt.value = Date.now()
       state.value = 'synced'
       message.value = '已用本机当前数据覆盖云端'
+      setSyncPaused(false)
       return true
     } catch (error) {
       if (seq !== runSeq) return false
@@ -702,6 +718,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       lastSyncedAt.value = Date.now()
       state.value = 'synced'
       message.value = '已从云端恢复并覆盖本机数据'
+      setSyncPaused(false)
       return 'restored'
     } catch (error) {
       if (seq !== runSeq) return 'skipped'
@@ -747,6 +764,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
       failedJson = ''
       state.value = 'empty'
       message.value = '云端数据已删除，本机数据保留；自动同步已暂停，点击“立即同步”可重新上传'
+      setSyncPaused(true)
       return true
     } catch (error) {
       if (seq !== runSeq) return false
@@ -772,6 +790,7 @@ export const useCloudSyncStore = defineStore('cloudSync', () => {
     baselineJson = ''
     failedJson = ''
     state.value = 'idle'
+    setSyncPaused(true)
     message.value = USE_MOCK
       ? '本机数据已清空；当前为本地演示模式，未启用云同步'
       : '本机数据已清空，云端数据保留；自动同步已暂停，可从云端恢复或点“立即同步”重新上传'

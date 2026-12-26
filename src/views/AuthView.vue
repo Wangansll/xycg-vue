@@ -374,6 +374,11 @@ onMounted(async () => {
           }}
         </p>
 
+        <p class="auth-sub">
+          登录后，姓名、班级、课表、收藏、足迹、GPA
+          与指南进度会随账号自动云同步；东盟清单、小栖会话、搜索与考试记录仅保存在本机。可在“我的”管理或清空；导出与注销需再次验证本人身份。
+        </p>
+
         <form class="auth-form" novalidate :hidden="!restored" @submit.prevent="submit">
           <template v-if="verifying2fa">
             <div class="auth-oauth-hint auth-2fa-hint">

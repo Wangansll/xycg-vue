@@ -277,7 +277,7 @@ curl.exe -i -X POST -H "origin: http://127.0.0.1:4173" ^
 - **重复发送窗口（at-least-once）**：`sendMail` 成功之后、写 `status='sent'` 之前若进程崩溃或 DB 失败，行会停留在 `sending`，10 分钟后被回收并再次发送；SMTP 发送耗时超过 10 分钟时也可能被其他 worker 回收重发。当前**无法保证 exactly-once**，接收方可能收到重复邮件（可接受的通知场景）。若需收敛：缩短/延长回收阈值、给 sendMail 加超时、在邮件里带幂等追踪头或记账。
 - **崩溃恢复时间**：回收阈值固定 10 分钟；期间的「发送中」行不会重试。
 - **正文未加密**：`email_outbox.body` 明文存库（含新闻标题/回复内容/退订 token），依赖数据库访问控制；未做字段级加密或 token 脱敏。日志与管理接口均不暴露正文。
-- **无清理/保留策略**：`sent` / `failed` 行永久保留（列表按 `created_at` 分页），表会持续增长；未做定期归档/删除/索引优化。后续可按 `sent_at` 保留 N 天清理，或定期删除 `failed` 旧行；当前需运维手工处理（如对测试库分批 DELETE）。
+- **保留策略**：worker 每小时清理一次 `sent` / `failed` 且 `updated_at` 早于保留期的记录，默认保留 **30 天**（`EMAIL_OUTBOX_RETENTION_DAYS=1..3650` 可调）；`pending` / `sending` 不清理。账号注销时另按邮箱即时删除该账号的 outbox 记录（见 `DATA_RETENTION.md`）。需要更长审计留存时请先导出再调大环境变量；已投递到收件箱的邮件无法撤回。
 - **无发送超时控制**：`sendMail` 的耗时取决于底层 SMTP/Resend 与网络；worker 的 `limit=20` 是串行发送，单轮可能较慢；`setInterval` 的 `working` 标志会跳过重叠 tick，因此实际间隔会顺延。
 - **无自动告警**：`failed` 行只体现在管理页面与 `counts.failed`；没有邮件/Webhook 告警（可结合 docs/ops/MONITORING.md 扩展监控查询 `SELECT COUNT(*) FROM email_outbox WHERE status='failed'`，当前未接线）。
 - **管理页重置不直接发信**：retry 只重置为 `pending`；需 worker 下一轮（≤30 秒）或管理员点「立即处理队列」。
