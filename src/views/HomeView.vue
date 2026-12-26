@@ -334,15 +334,15 @@ const pad = (value: number): string =>
 
       <div class="notice-hero">
         <RouterLink class="hero-map" to="/campus" aria-label="打开校园 3D 地图">
-            <img
-              :src="campusImgSm"
-              :srcset="`${campusImgSm} 900w, ${campusImg} 1600w`"
-              sizes="(min-width: 2000px) 720px, (min-width: 981px) 560px, 100vw"
-              width="1600"
-              height="900"
-              alt="校园 3D 地图"
-              fetchpriority="high"
-            />
+          <img
+            :src="campusImgSm"
+            :srcset="`${campusImgSm} 900w, ${campusImg} 1600w`"
+            sizes="(min-width: 2000px) 720px, (min-width: 981px) 560px, 100vw"
+            width="1600"
+            height="900"
+            alt="校园 3D 地图"
+            fetchpriority="high"
+          />
           <span class="hero-map-shade" aria-hidden="true"></span>
           <span class="hero-map-copy">
             <small>CAMPUS MAP</small>
