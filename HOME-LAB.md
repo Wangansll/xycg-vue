@@ -68,7 +68,7 @@
 - 测试总数：27 个文件、**288 项通过**（新增 3 项课表 Agent 流程测试）；`typecheck` / `lint` / `build` 全部通过。
 - 回滚前全屏实测记录（历史，已不再对应当前样式）：容器 1520px，`hero` 73→1460；当前已恢复 1200px 原布局。`preview/fullscreen-2696.png` 也是回滚前的历史截图。
 - 导航栏实测：1440 宽下 `hdr-in` 1200、brand 180、nav 437、search 262、btn 97；1100/1024 宽下无横向溢出（`docScrollW = innerWidth`）。截图：`preview/nav-restyle-1440.png`。
-- 宣传片素材已全量升级为 Full HD：四段视频依次为 `morning-campus-1080.mp4 / lunch-food-1080.mp4 / afternoon-desk-1080.mp4 / night-park-1080.mp4`，均 1920×1080；四张 `-1080.jpg` 海报也由对应 1080p 视频抽帧生成（1920×1080）。旧 720p 文件与旧海报已移除；素材出处见 `public/media/story/CREDITS.md`。章节轨、懒加载与 390×844 移动端回退逻辑未改。
+- 宣传片素材已全量升级为 Full HD，并转为低码率网页版：四段视频依次为 `morning-campus-1080-web.mp4 / lunch-food-1080-web.mp4 / afternoon-desk-1080-web.mp4 / night-park-1080-web.mp4`，均 1920×1080，H.264 CRF 30–31、无音轨、faststart，单条 0.97–4.98MB（四条约 10.0MB，原 1080p 直下约 136MB）；四张 `-1080.jpg` 海报由对应 1080p 原片抽帧生成（1920×1080）。旧 720p 文件与 30Mbps 直下 1080p 文件已移除；素材出处见 `public/media/story/CREDITS.md`。章节轨、懒加载与 390×844 移动端回退逻辑未改。
 - 全屏回调后实测：2200×1365：max-width 1330、h1 57.2、tools 613、gap 60、hero 73→1365、cue 1319→1349 可见、`scrollWidth=innerWidth=2200`；2666×1460：max-width 1480、h1 66、tools 688、gap 32、hero 73→1460、cue 1414→1444 可见；2599×1613：max-width 1480、h1 66、hero 73→1613、cue 1567→1597 可见；1800×1200 仍为 1200 容器/55px；1440×1675 仍为 1200 容器/55px、hero 73→1675。实验中间版 `fluid-*.png` 已废弃。
 - 左栏工具区实测（1440×1675）：`.hero-tools` 548×548；食堂卡 266 高、课表/小卡行 266 高；无课表时周条隐藏、课表卡无纵向溢出；注入 1 节“软件工程”后周条显示 `一 二 三 四 1 五 六 日`（周四橙色高亮），周条+箭头全部落在 268px 卡内，`overToday.sh=ch=266`，文档 `scrollWidth=innerWidth=1440`。
 
