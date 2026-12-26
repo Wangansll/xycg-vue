@@ -149,6 +149,12 @@ function handleStatic(req, res) {
     res.end('400')
     return
   }
+  // 解码后的路径不得包含 NUL 或其它控制字符；否则 fs.stat 会同步抛错，绝不能让它带崩整个 Node 进程。
+  if (/[\u0000-\u001f\u007f]/.test(pathname)) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('400')
+    return
+  }
   if (pathname === '/') pathname = '/index.html'
   const file = path.resolve(DIST, '.' + pathname)
   if (!file.startsWith(DIST + path.sep)) {
@@ -156,7 +162,9 @@ function handleStatic(req, res) {
     res.end('403')
     return
   }
-  fs.stat(file, (err, stat) => {
+  let statTask
+  try {
+    statTask = fs.stat(file, (err, stat) => {
     if (!err && stat.isFile()) {
       sendFile(req, res, file)
       return
@@ -168,12 +176,28 @@ function handleStatic(req, res) {
       return
     }
     sendFile(req, res, path.join(DIST, 'index.html'))
-  })
+    })
+  } catch (e) {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+    res.end('400')
+    return
+  }
+  void statTask
 }
 
 const server = http.createServer((req, res) => {
-  if (handleApi(req, res)) return
-  handleStatic(req, res)
+  try {
+    if (handleApi(req, res)) return
+    handleStatic(req, res)
+  } catch (error) {
+    console.error('[http] request failed: ' + ((error && error.message) || 'unknown'))
+    if (!res.headersSent) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('400 Bad Request')
+    } else if (!res.writableEnded) {
+      res.end()
+    }
+  }
 })
 
 server.listen(PORT, HOST, () => {

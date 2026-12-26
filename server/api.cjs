@@ -876,6 +876,10 @@ function handleApi(req, res) {
     sendJson(res, 400, { ok: false, error: '请求路径不合法' })
     return true
   }
+  if (/[\u0000-\u001f\u007f]/.test(p)) {
+    sendJson(res, 400, { ok: false, error: '请求路径不合法' })
+    return true
+  }
   if (!p.startsWith('/api/')) return false
   res._cors = corsFor(req)
   if (req.method === 'OPTIONS') {
